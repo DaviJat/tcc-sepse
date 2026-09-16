@@ -1,0 +1,60 @@
+# Variáveis de ambiente e credenciais
+.env
+.env.*
+!.env.example
+
+# Dados locais e artefatos de banco
+/data/01_raw/*
+!/data/01_raw/.gitkeep
+/data/02_interim/*
+!/data/02_interim/.gitkeep
+/data/03_processed/*
+!/data/03_processed/.gitkeep
+/docs/
+/mimic-code/
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+env/
+.conda/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Modelos, experimentos e resultados gerados
+/artifacts/
+/models/
+/outputs/
+/mlruns/
+
+# Editores e sistema operacional
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Logs e arquivos temporários
+*.log
+*.tmp
+*.temp
+~$*

@@ -1,0 +1,25 @@
+name: tcc-sepse
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - jupyterlab
+  - ipykernel
+  # Manipulação de Dados
+  - pandas
+  - polars
+  - numpy
+  # Machine Learning
+  - scikit-learn
+  - xgboost
+  - lightgbm
+  # Banco de Dados
+  - psycopg2
+  - sqlalchemy
+  # Interpretabilidade
+  - shap
+  # Dependências via pip
+  - pip:
+      - mlflow

@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  postgres-mimic:
+    image: postgres:15
+    container_name: postgres-mimic
+    # restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: mimiciv
+    ports:
+      # Mapeia a porta 5432 do container para a porta 5440 do host
+      - "5440:5432"
+    volumes:
+      # Mapeia a pasta local onde estão os CSVs da MIMIC-IV para dentro do container (read-only)
+      - ./data/01_raw/mimiciv/3.1:/mimic_data:ro
+      # Mapeia o armazenamento do banco para o disco com 204GB livres
+      - /media/davi/4E04948904947625/mimic_pg_data:/var/lib/postgresql/data
+      
+    # Tuning de memória (usa ~4GB da RAM para acelerar a cópia dos dados)
+    command: postgres -c shared_buffers=4GB -c work_mem=64MB
