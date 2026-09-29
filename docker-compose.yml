@@ -22,5 +22,9 @@ services:
         bind:
           create_host_path: false
 
+    # Memória compartilhada (/dev/shm) usada pelas consultas paralelas do PostgreSQL.
+    # O padrão do Docker (64 MB) é insuficiente para gerar os conceitos da MIMIC-IV.
+    shm_size: 2g
+
     # Tuning de memória (padrão usa ~4GB da RAM para acelerar a cópia dos dados)
     command: postgres -c shared_buffers=${PG_SHARED_BUFFERS:-4GB} -c work_mem=${PG_WORK_MEM:-64MB}

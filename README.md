@@ -95,16 +95,22 @@ Os dados da MIMIC-IV possuem acesso controlado e não são distribuídos neste r
 
    ```bash
    docker cp mimic-code/mimic-iv/concepts_postgres postgres-mimic:/concepts_postgres
-   docker exec -i -w /concepts_postgres postgres-mimic psql -U postgres -d mimiciv -f postgres-make-concepts.sql
+   docker exec -i -w /concepts_postgres postgres-mimic psql -U postgres -d mimiciv -v ON_ERROR_STOP=1 -f postgres-make-concepts.sql
    docker exec -i -w /concepts_postgres postgres-mimic psql -U postgres -d mimiciv -f postgres-concept-index.sql
    ```
 
-   O `postgres-make-concepts.sql` já cria os índices dos conceitos; a última linha só os recria e pode ser pulada. Mensagens `NOTICE: table "..." does not exist` são esperadas. Use `concepts_postgres/`, não `concepts/`: esta última está no dialeto do BigQuery e não roda no PostgreSQL.
+   O `postgres-make-concepts.sql` já cria os índices dos conceitos; a última linha só os recria e pode ser pulada. Mensagens `NOTICE: table "..." does not exist` são esperadas. O `-v ON_ERROR_STOP=1` faz o script parar no primeiro erro; sem ele, uma falha passa despercebida e os conceitos que dependem da tabela que falhou também não são criados. Se a execução parar, corrija a causa e rode novamente: cada conceito é recriado do zero (`DROP TABLE IF EXISTS`). Use `concepts_postgres/`, não `concepts/`: esta última está no dialeto do BigQuery e não roda no PostgreSQL.
 
-   **7.5. Confira o resultado.** O notebook inicial consulta a tabela `mimiciv_derived.sepsis3`, que depende de `sofa` e `suspicion_of_infection` e, por isso, só existe após a geração completa dos conceitos:
+   **7.5. Confira o resultado.** O notebook inicial consulta a tabela `mimiciv_derived.sepsis3`, que depende de `sofa` e `suspicion_of_infection`:
 
    ```bash
    docker exec -i postgres-mimic psql -U postgres -d mimiciv -c "SELECT count(*) FROM mimiciv_derived.sepsis3;"
+   ```
+
+   Confira também se todos os conceitos foram criados. A contagem deve ser igual ao número de scripts em `concepts_postgres/` (65):
+
+   ```bash
+   docker exec -i postgres-mimic psql -U postgres -d mimiciv -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'mimiciv_derived';"
    ```
 
    Alternativa: o `mimic-code` também oferece o script `mimic-iv/buildmimic/postgres/build_mimic.sh`, que executa as etapas 7.1 a 7.4 em sequência a partir do host, mas ele exige o cliente `psql` instalado localmente.
