@@ -124,7 +124,7 @@ Com o banco preparado, abra os notebooks em um destes ambientes:
 - **JupyterLab:** com o ambiente ativo, execute `jupyter lab` na raiz do projeto;
 - **VS Code:** abra a pasta do projeto e instale as extensões recomendadas (Python e Jupyter), sugeridas automaticamente a partir de `.vscode/extensions.json`.
 
-Abra `notebooks/01_extracao_coorte_sepse.ipynb`, selecione o kernel `tcc-sepse` e execute as células. O notebook lê as credenciais do `.env` e valida a conexão consultando pacientes que atendem ao critério Sepsis-3.
+Abra `notebooks/01_exploracao_das_tabelas.ipynb`, selecione o kernel `tcc-sepse` e execute as células. O notebook lê as credenciais do `.env` e apresenta as tabelas usadas no projeto e como os dados estão dispostos no tempo em cada uma delas.
 
 Para encerrar o banco:
 
