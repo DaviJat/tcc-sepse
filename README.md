@@ -33,7 +33,6 @@ Os dados da MIMIC-IV possuem acesso controlado e não são distribuídos neste r
    ```bash
    conda env create -f environment.yml
    conda activate tcc-sepse
-   python -m pip install python-dotenv
    python -m ipykernel install --user --name tcc-sepse --display-name "tcc-sepse"
    ```
 
@@ -43,7 +42,7 @@ Os dados da MIMIC-IV possuem acesso controlado e não são distribuídos neste r
    cp .env.example .env
    ```
 
-   Ajuste os valores de `.env` se o banco usar outras credenciais, porta ou endereço. O arquivo `.env` é local e não deve ser commitado.
+   Ajuste os valores de `.env` se o banco usar outras credenciais, porta ou endereço, e defina o diretório de dados do PostgreSQL (`PG_DATA_DIR`). O arquivo `.env` é local e não deve ser commitado.
 
 3. Clone o repositório oficial [`MIT-LCP/mimic-code`](https://github.com/MIT-LCP/mimic-code) na raiz do projeto:
 
@@ -59,7 +58,7 @@ Os dados da MIMIC-IV possuem acesso controlado e não são distribuídos neste r
    data/01_raw/mimiciv/3.1/
    ```
 
-5. Antes de iniciar o banco, altere em `docker-compose.yml` o caminho do volume PostgreSQL no host (`/media/davi/.../mimic_pg_data`) para um diretório persistente disponível na sua máquina.
+5. Antes de iniciar o banco, defina `PG_DATA_DIR` no `.env` com um diretório persistente da sua máquina (o banco ocupa cerca de 130 GB). O `docker-compose.yml` não precisa ser editado: o Docker Compose lê o `.env` automaticamente.
 
 6. Inicie o PostgreSQL:
 
@@ -67,15 +66,55 @@ Os dados da MIMIC-IV possuem acesso controlado e não são distribuídos neste r
    docker compose up -d
    ```
 
-7. Importe a MIMIC-IV e gere os conceitos derivados usando os scripts disponíveis em `mimic-code/mimic-iv/buildmimic/postgres/` e `mimic-code/mimic-iv/concepts/`. O notebook inicial consulta a tabela derivada `mimiciv_derived.sepsis3`, que precisa existir no banco.
+7. Importe a MIMIC-IV e gere os conceitos derivados executando os scripts do `mimic-code` dentro do container, com `docker exec`. Assim não é preciso ter o cliente `psql` instalado no host, e os CSVs são lidos do volume `/mimic_data`, mapeado no `docker-compose.yml`. Os comandos abaixo usam o usuário e o banco padrão do `.env` (`postgres` e `mimiciv`); ajuste-os se tiver alterado esses valores.
+
+   **7.1. Crie os schemas e as tabelas** (`mimiciv_hosp` e `mimiciv_icu`). Este script apaga os dados existentes nesses schemas.
+
+   ```bash
+   cd mimic-code/mimic-iv/buildmimic/postgres
+   docker exec -i postgres-mimic psql -U postgres -d mimiciv < create.sql
+   ```
+
+   **7.2. Carregue os CSVs.** Os arquivos da MIMIC-IV 3.1 vêm compactados (`.csv.gz`), por isso o script usado é o `load_gz.sql`. O caminho `/mimic_data` é o de dentro do container. Esta é a etapa mais demorada (várias horas, principalmente `chartevents`).
+
+   ```bash
+   docker exec -i postgres-mimic psql -U postgres -d mimiciv -v mimic_data_dir='/mimic_data' < load_gz.sql
+   ```
+
+   Para CSVs descompactados, use `load.sql` no lugar de `load_gz.sql`. Se a carga falhar no meio, execute novamente o `create.sql` antes de repeti-la, para não duplicar linhas.
+
+   **7.3. Adicione as constraints e os índices:**
+
+   ```bash
+   docker exec -i postgres-mimic psql -U postgres -d mimiciv < constraint.sql
+   docker exec -i postgres-mimic psql -U postgres -d mimiciv < index.sql
+   cd -
+   ```
+
+   **7.4. Gere os conceitos derivados** no schema `mimiciv_derived`. Copie a pasta `concepts_postgres/` para o container e execute o script principal a partir dela (`-w`), pois ele inclui os demais arquivos por caminho relativo (`\i`):
+
+   ```bash
+   docker cp mimic-code/mimic-iv/concepts_postgres postgres-mimic:/concepts_postgres
+   docker exec -i -w /concepts_postgres postgres-mimic psql -U postgres -d mimiciv -f postgres-make-concepts.sql
+   docker exec -i -w /concepts_postgres postgres-mimic psql -U postgres -d mimiciv -f postgres-concept-index.sql
+   ```
+
+   O `postgres-make-concepts.sql` já cria os índices dos conceitos; a última linha só os recria e pode ser pulada. Mensagens `NOTICE: table "..." does not exist` são esperadas. Use `concepts_postgres/`, não `concepts/`: esta última está no dialeto do BigQuery e não roda no PostgreSQL.
+
+   **7.5. Confira o resultado.** O notebook inicial consulta a tabela `mimiciv_derived.sepsis3`, que depende de `sofa` e `suspicion_of_infection` e, por isso, só existe após a geração completa dos conceitos:
+
+   ```bash
+   docker exec -i postgres-mimic psql -U postgres -d mimiciv -c "SELECT count(*) FROM mimiciv_derived.sepsis3;"
+   ```
+
+   Alternativa: o `mimic-code` também oferece o script `mimic-iv/buildmimic/postgres/build_mimic.sh`, que executa as etapas 7.1 a 7.4 em sequência a partir do host, mas ele exige o cliente `psql` instalado localmente.
 
 ## Execução
 
-Com o banco preparado e o ambiente ativo, inicie o JupyterLab:
+Com o banco preparado, abra os notebooks em um destes ambientes:
 
-```bash
-jupyter lab
-```
+- **JupyterLab:** com o ambiente ativo, execute `jupyter lab` na raiz do projeto;
+- **VS Code:** abra a pasta do projeto e instale as extensões recomendadas (Python e Jupyter), sugeridas automaticamente a partir de `.vscode/extensions.json`.
 
 Abra `notebooks/01_extracao_coorte_sepse.ipynb`, selecione o kernel `tcc-sepse` e execute as células. O notebook lê as credenciais do `.env` e valida a conexão consultando pacientes que atendem ao critério Sepsis-3.
 
@@ -89,13 +128,16 @@ Os dados persistem no diretório configurado como volume do PostgreSQL.
 
 ## Variáveis de ambiente
 
-| Variável | Descrição | Valor local padrão |
-| --- | --- | --- |
-| `DB_USER` | Usuário do PostgreSQL | `postgres` |
-| `DB_PASSWORD` | Senha do PostgreSQL | `postgres` |
-| `DB_HOST` | Endereço do banco | `localhost` |
-| `DB_PORT` | Porta exposta pelo Docker | `5440` |
-| `DB_NAME` | Nome do banco | `mimiciv` |
+| Variável      | Descrição                 | Valor local padrão |
+| ------------- | ------------------------- | ------------------ |
+| `DB_USER`     | Usuário do PostgreSQL     | `postgres`         |
+| `DB_PASSWORD` | Senha do PostgreSQL       | `postgres`         |
+| `DB_HOST`     | Endereço do banco         | `localhost`        |
+| `DB_PORT`     | Porta exposta pelo Docker | `5440`             |
+| `DB_NAME`     | Nome do banco             | `mimiciv`          |
+| `PG_DATA_DIR` | Diretório do banco no host (obrigatório) | — |
+| `PG_SHARED_BUFFERS` | Memória compartilhada do PostgreSQL | `4GB` |
+| `PG_WORK_MEM` | Memória por operação de ordenação/hash | `64MB` |
 
 ## Observações de segurança
 

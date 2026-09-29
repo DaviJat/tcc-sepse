@@ -1,22 +1,26 @@
-version: '3.8'
-
 services:
   postgres-mimic:
     image: postgres:15
     container_name: postgres-mimic
     # restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: mimiciv
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
     ports:
-      # Mapeia a porta 5432 do container para a porta 5440 do host
-      - "5440:5432"
+      # Mapeia a porta 5432 do container para a porta DB_PORT do host
+      - "${DB_PORT:-5440}:5432"
     volumes:
       # Mapeia a pasta local onde estão os CSVs da MIMIC-IV para dentro do container (read-only)
       - ./data/01_raw/mimiciv/3.1:/mimic_data:ro
-      # Mapeia o armazenamento do banco para o disco com 204GB livres
-      - /media/davi/4E04948904947625/mimic_pg_data:/var/lib/postgresql/data
-      
-    # Tuning de memória (usa ~4GB da RAM para acelerar a cópia dos dados)
-    command: postgres -c shared_buffers=4GB -c work_mem=64MB
+      # Diretório persistente do banco no host (definido em PG_DATA_DIR no .env).
+      # create_host_path: false impede o Docker de criar uma pasta vazia quando o
+      # disco não está montado; nesse caso o container falha em vez de iniciar um banco vazio.
+      - type: bind
+        source: ${PG_DATA_DIR:?Defina PG_DATA_DIR no .env}
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+
+    # Tuning de memória (padrão usa ~4GB da RAM para acelerar a cópia dos dados)
+    command: postgres -c shared_buffers=${PG_SHARED_BUFFERS:-4GB} -c work_mem=${PG_WORK_MEM:-64MB}
