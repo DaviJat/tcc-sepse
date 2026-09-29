@@ -181,9 +181,71 @@ Essas tabelas registram **períodos**, com início e fim:
 
 Nessas tabelas, a pergunta na janela é "**estava em uso?**" e "**qual a dose máxima?**".
 
-### 4.8. SOFA (grade horária)
+### 4.8. O escore SOFA (grade horária)
 
-A `sofa` tem uma linha por hora da estadia, com a pontuação de cada sistema orgânico e o total. A coluna `sofa_24hours` guarda o **pior valor das últimas 24h**, que é a forma usada no Sepsis-3. É a única série regular do conjunto, porque a mimic-code já alinhou as medições irregulares numa grade de horas. Na Paciente A: 1 ponto até a hora 10 (respiratório), entre 2 e 4 até a intubação, e máximo de 8 com 40h, somando os componentes respiratório, cardiovascular (vasopressor) e renal.
+#### O que é
+O **SOFA** (*Sequential Organ Failure Assessment*, originalmente *Sepsis-related Organ Failure Assessment*) mede o **grau de disfunção dos órgãos** de um paciente grave. Foi criado em 1994 por um grupo da Sociedade Europeia de Medicina Intensiva e publicado por Vincent et al. (1996), para **descrever** a falência orgânica ao longo da internação na UTI, e não para prever a morte. Na prática, porém, um SOFA alto ou em piora está fortemente associado à mortalidade.
+
+Ele é central neste projeto porque, desde o **Sepsis-3** (2016), é o SOFA que define a sepse. Sepse é uma **disfunção orgânica** causada por infecção, e essa disfunção é operacionalizada como um **aumento de 2 ou mais pontos no SOFA**.
+
+#### Como é calculado
+O SOFA avalia **seis sistemas orgânicos**. Cada um recebe de **0** (função normal) a **4** (disfunção grave), e o escore total é a soma, de **0 a 24**:
+
+| Sistema | Parâmetro | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| **Respiratório** | PaO₂/FiO₂ (mmHg) | < 400 | < 300 | < 200 com suporte ventilatório | < 100 com suporte ventilatório |
+| **Coagulação** | Plaquetas (×10³/µL) | < 150 | < 100 | < 50 | < 20 |
+| **Hepático** | Bilirrubina (mg/dL) | 1,2–1,9 | 2,0–5,9 | 6,0–11,9 | ≥ 12,0 |
+| **Cardiovascular** | PAM ou vasopressores (µg/kg/min) | PAM < 70 mmHg | Dopamina ≤ 5 ou dobutamina (qualquer dose) | Dopamina > 5, ou adrenalina ≤ 0,1, ou noradrenalina ≤ 0,1 | Dopamina > 15, ou adrenalina > 0,1, ou noradrenalina > 0,1 |
+| **Neurológico** | Escala de Coma de Glasgow | 13–14 | 10–12 | 6–9 | < 6 |
+| **Renal** | Creatinina (mg/dL) ou débito urinário | 1,2–1,9 | 2,0–3,4 | 3,5–4,9 ou < 500 mL/dia | ≥ 5,0 ou < 200 mL/dia |
+
+Dois detalhes da tabela:
+- **No respiratório,** as pontuações 3 e 4 exigem que o paciente esteja em **suporte ventilatório**. Um PaO₂/FiO₂ de 150 vale 3 pontos num paciente ventilado, mas só 2 num paciente sem suporte.
+- **No cardiovascular,** as doses de vasopressor precisam ter sido mantidas **por pelo menos 1 hora**. É o único sistema em que o **tratamento**, e não uma medida fisiológica, define a pontuação: o vasopressor é dado justamente porque a pressão não se sustenta sozinha.
+
+#### Como o Sepsis-3 usa o SOFA
+O critério é um **aumento agudo ≥ 2 pontos** em relação ao SOFA **basal**, ou seja, o de antes da infecção. Como o basal quase nunca é conhecido, o consenso recomenda **assumir basal zero**, a não ser que o paciente tenha disfunção prévia conhecida. Na prática, então, o critério vira "**SOFA ≥ 2**". A `sepsis3` da mimic-code faz exatamente isso (seção 4.3).
+
+O **qSOFA** (*quick SOFA*) é outra coisa: uma triagem rápida à beira do leito, sem exames, com três critérios (frequência respiratória ≥ 22, alteração mental e PAS ≤ 100 mmHg). Ele não define sepse; só sinaliza quem tem mais risco. No projeto, será calculado à parte e usado como referência para comparação.
+
+#### Como a mimic-code calcula o SOFA
+A tabela `sofa` tem **uma linha por hora da estadia** (`hr` = horas desde a entrada), montada sobre a grade da `icustay_hourly`. Para cada hora:
+
+1. **Busca os parâmetros daquela hora:** o pior PaO₂/FiO₂ (separado em "ventilado" e "não ventilado"), a menor PAM, as doses de cada vasopressor, o menor Glasgow, a maior bilirrubina, a maior creatinina, as menores plaquetas e o débito urinário das 24h.
+2. **Pontua cada sistema** pela tabela acima (colunas `respiration`, `coagulation`, `liver`, `cardiovascular`, `cns`, `renal`).
+3. **Pega o pior valor das últimas 24h** de cada sistema (colunas `*_24hours`) e soma. O resultado é o **`sofa_24hours`**, a forma usada no Sepsis-3.
+
+É a única série **regular** do conjunto: a mimic-code já alinhou as medições irregulares, vindas de várias tabelas, numa grade de horas.
+
+A tabela `first_day_sofa` é um resumo à parte: uma linha por estadia, com o pior SOFA das **primeiras 24h** de UTI.
+
+#### Onde o SOFA aparece no projeto
+O SOFA tem **três papéis diferentes**, e é importante não misturá-los:
+
+| Papel | Como | Cuidado |
+|---|---|---|
+| **Define o evento** | SOFA ≥ 2 junto com a suspeita de infecção dá o t₀ e o rótulo (`sepsis3`) | É parte da definição do alvo |
+| **Atributo preditor** | O SOFA (e seus componentes) **dentro da janela de observação**, que é informação do passado | Válido, mas mostra que parte da "predição" é reconhecer uma disfunção que já existe (seção 6.8) |
+| **Referência para comparação** | O SOFA como "modelo" concorrente: quanto ele, sozinho, antecipa a sepse? | O `first_day_sofa` resume as primeiras 24h, e pode conter dados posteriores ao momento da predição (seção 6.4) |
+
+#### Na Paciente A
+
+| Momento | Respiratório | Coagulação | Hepático | Cardiovascular | Neurológico | Renal | **SOFA** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Hora 6 (em VNI) | 1 | 0 | 0 | 0 | 0 | 0 | **1** |
+| Hora 10 | 2 | 0 | 0 | 0 | 0 | 0 | **2** |
+| Hora 40 (intubada, com vasopressor) | 3 | 0 | 0 | 4 | 0 | 1 | **8** |
+
+- Na **hora 10**, o PaO₂/FiO₂ caiu abaixo de 300, e o SOFA chegou a 2 só pelo componente respiratório.
+- Na **hora 40**, a paciente estava intubada com PaO₂/FiO₂ abaixo de 200 (3 pontos), recebia 0,25 µg/kg/min de noradrenalina (acima de 0,1, então 4 pontos) e tinha creatinina de 1,6 mg/dL (1 ponto).
+- O **hepático** ficou em 0 o tempo todo porque **a bilirrubina não foi medida** nesse período, e não porque o fígado estivesse normal. É a principal limitação do cálculo, descrita a seguir.
+
+#### Limitações
+- **Parâmetro ausente vale zero.** Quando um exame não foi feito, a mimic-code considera o sistema **normal**. Na coorte, nas primeiras 24h de UTI, **57,1%** das estadias não têm nenhuma bilirrubina e **67,9%** não têm nenhum PaO₂/FiO₂, porque a gasometria arterial não é feita em todos os pacientes. Nesses casos, os componentes hepático e respiratório entram como 0, e o SOFA tende a **subestimar** a disfunção. Os outros sistemas quase sempre têm dados: faltam as plaquetas em 5,3% das estadias, o renal em 4,1%, o Glasgow em 0,8% e o cardiovascular em 0,2%.
+- **Basal assumido como zero.** Pacientes com doença crônica (uma doença renal crônica, por exemplo) já pontuam antes de qualquer infecção, e podem "atender" o critério de sepse sem piora aguda. É uma das razões da prevalência alta de sepse na coorte (~44%).
+- **Primeiras horas.** Nas primeiras 24h, a janela do "pior valor das últimas 24h" ainda está incompleta, e o SOFA reflete só as horas já observadas.
+- **Sedação.** Em pacientes sedados, o Glasgow reflete a sedação, e não necessariamente uma disfunção neurológica.
 
 ### 4.9. A linha do tempo completa
 
@@ -412,6 +474,8 @@ Próximas decisões, na etapa de pré-processamento e engenharia de atributos:
 5. construir a tabela de atributos para a coorte inteira, com a divisão treino/teste **por paciente**.
 
 ## Referências citadas
+- Vincent, J.-L., Moreno, R., Takala, J. et al. (1996). The SOFA (Sepsis-related Organ Failure Assessment) score to describe organ dysfunction/failure. *Intensive Care Medicine*, 22(7):707–710.
+- Singer, M. et al. (2016). The third international consensus definitions for sepsis and septic shock (Sepsis-3). *JAMA*, 315(8):801–810.
 - Charlson, M. E., Pompei, P., Ales, K. L., MacKenzie, C. R. (1987). A new method of classifying prognostic comorbidity in longitudinal studies: development and validation. *Journal of Chronic Diseases*, 40(5):373–383.
 - Charlson, M., Szatrowski, T. P., Peterson, J., Gold, J. (1994). Validation of a combined comorbidity index. *Journal of Clinical Epidemiology*, 47(11):1245–1251.
 - Quan, H., Sundararajan, V., Halfon, P. et al. (2005). Coding algorithms for defining comorbidities in ICD-9-CM and ICD-10 administrative data. *Medical Care*, 43(11):1130–1139.
