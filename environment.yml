@@ -12,7 +12,7 @@ dependencies:
   - polars
   - numpy
   # Machine Learning
-  - scikit-learn
+  - scikit-learn  # Regressão Logística e Random Forest
   - xgboost
   - lightgbm
   # Banco de Dados

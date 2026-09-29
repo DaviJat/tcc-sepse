@@ -2,6 +2,8 @@
 
 Projeto de TCC para extração e análise de dados clínicos de pacientes com sepse a partir da base MIMIC-IV. O ambiente combina notebooks Python, PostgreSQL em Docker e os conceitos SQL do repositório `mimic-code`.
 
+Os modelos de classificação comparados são a Regressão Logística (referência linear), o Random Forest, o XGBoost e o LightGBM, com experimentos rastreados no MLflow.
+
 ## Estrutura do projeto
 
 ```text
