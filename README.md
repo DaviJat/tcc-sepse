@@ -12,6 +12,7 @@ Os modelos de classificação comparados são a Regressão Logística (referênc
 │   ├── 01_raw/          # Dados brutos da MIMIC-IV (não versionados)
 │   ├── 02_interim/      # Dados intermediários (não versionados)
 │   └── 03_processed/    # Dados processados (não versionados)
+├── docs/                # Documentação das etapas do projeto
 ├── mimic-code/          # Dependência externa clonada localmente (não versionada)
 ├── notebooks/           # Exploração, extração e experimentos
 ├── src/                 # Código-fonte reutilizável

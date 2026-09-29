@@ -10,7 +10,6 @@
 !/data/02_interim/.gitkeep
 /data/03_processed/*
 !/data/03_processed/.gitkeep
-/docs/
 /mimic-code/
 *.dump
 *.sql.gz
