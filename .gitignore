@@ -47,7 +47,9 @@ htmlcov/
 
 # Editores e sistema operacional
 .idea/
-.vscode/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
 *.swp
 *.swo
 .DS_Store
