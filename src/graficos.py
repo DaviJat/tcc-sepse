@@ -13,6 +13,9 @@ FUNDO = "#fcfcfb"
 JANELA_OBS = "#e1e0d9"   # faixa da janela de observação
 HORIZONTE = "#fbe1d6"    # faixa do horizonte de predição
 
+# Séries categóricas, sempre nesta ordem (paleta de referência validada para daltonismo)
+SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
+
 plt.rcParams.update({
     "figure.facecolor": FUNDO, "axes.facecolor": FUNDO, "savefig.facecolor": FUNDO,
     "axes.edgecolor": EIXO, "axes.labelcolor": TINTA_2, "axes.titlecolor": TINTA,

@@ -23,3 +23,10 @@ def executar(comando, **parametros):
     # Executa um comando SQL sem resultado (CREATE, DROP...) e confirma a transação.
     with engine.begin() as conexao:
         conexao.execute(text(comando), parametros)
+
+
+def gravar(df, tabela, schema="tcc"):
+    # Grava um DataFrame numa tabela do banco, substituindo a anterior, para usar em JOINs.
+    executar(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+    df.to_sql(tabela, engine, schema=schema, if_exists="replace", index=False)
+    return f"{schema}.{tabela}"
