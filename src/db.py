@@ -17,3 +17,9 @@ def sql(consulta, **parametros):
     # Executa uma consulta SQL e devolve um DataFrame.
     with engine.connect() as conexao:
         return pd.read_sql_query(text(consulta), conexao, params=parametros)
+
+
+def executar(comando, **parametros):
+    # Executa um comando SQL sem resultado (CREATE, DROP...) e confirma a transação.
+    with engine.begin() as conexao:
+        conexao.execute(text(comando), parametros)
