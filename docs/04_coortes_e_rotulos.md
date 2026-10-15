@@ -1,14 +1,12 @@
-# Etapa 2: coortes e rótulos dos modelos de sepse e de choque séptico
+# Etapa 2: coortes e rótulos dos modelos de choque séptico e de sepse
 
-> Continuação dos documentos [01](01_coleta_e_validacao_dos_dados.md), [02](02_exploracao_das_tabelas.md) e [03](03_variaveis_alvo_e_escores.md). Registra o que foi feito nos notebooks [`02_coorte_e_rotulos_sepse.ipynb`](../notebooks/02_coorte_e_rotulos_sepse.ipynb) e [`03_coorte_e_rotulos_choque.ipynb`](../notebooks/03_coorte_e_rotulos_choque.ipynb): **quais estadias entram** em cada modelo, **em que momento** cada uma é avaliada, **qual é o rótulo** e como os dados foram divididos em treino e teste. Também registra os resultados, os problemas encontrados e o que fica para as próximas etapas.
+> Continuação dos documentos [01](01_coleta_e_validacao_dos_dados.md), [02](02_exploracao_das_tabelas.md) e [03](03_variaveis_alvo_e_escores.md). Registra o que foi feito nos notebooks [`02_coorte_e_rotulos_sepse.ipynb`](../notebooks/02_coorte_e_rotulos_sepse.ipynb) e [`03_coorte_e_rotulos_choque.ipynb`](../notebooks/03_coorte_e_rotulos_choque.ipynb): **quais estadias entram** em cada modelo, **em que momento** cada uma é avaliada, **qual é o rótulo** e como os dados foram divididos em treino e teste. Também reúne **todas as decisões** de desenho tomadas até aqui (seção 3).
 >
-> Todos os números são **agregados** da MIMIC-IV v3.1 carregada no projeto, com janela de observação de 12h e horizonte de 6h. Nenhum registro individual é mostrado.
->
-> **Situação dos números:** os notebooks rodaram três vezes. A primeira execução mostrou que o sorteio dos negativos deixava os dois grupos desbalanceados no tempo (seção 6.1). A segunda, com a **amostragem pelo conjunto de risco** e a divisão treino/teste corrigida (seção 6.4), ainda usava a `sepsis3` da mimic-code. A terceira usa a definição da sepse **no estilo do PhysioNet 2019** (decisão 3, seção 6.5). Os números das seções 3 a 5 são da **terceira execução**, a análise principal. Os da segunda, agora a análise de sensibilidade da definição da sepse, aparecem como comparação, indicados como "mimic-code".
+> Todos os números são **agregados** da MIMIC-IV v3.1 carregada no projeto, com janela de observação de 12h, horizonte de 6h e a definição de sepse da análise principal (seção 3.2). Nenhum registro individual é mostrado.
 
 ## 1. Objetivo
 
-O documento 03 definiu os dois alvos do projeto e deixou um quadro de decisões (seção 4.5). Esta etapa coloca essas decisões em prática e produz, para cada modelo, uma **tabela com uma linha por estadia**:
+O documento 03 definiu os dois alvos do projeto e as ponderações sobre cada um. Esta etapa coloca as decisões em prática e produz, para cada modelo, uma **tabela com uma linha por estadia**:
 
 | Coluna | Pergunta que responde |
 |---|---|
@@ -16,17 +14,15 @@ O documento 03 definiu os dois alvos do projeto e deixou um quadro de decisões 
 | `t_pred` | **Quando** o modelo avalia o paciente? |
 | `rotulo` | O evento acontece no horizonte de 6h depois do `t_pred` (1) ou não (0)? |
 | `split` | A estadia é de **treino** ou de **teste**? |
-| Marcações | A estadia tem alguma característica que ainda depende de decisão? |
+| Marcações | A estadia sai em alguma análise de sensibilidade? |
 
-Ainda **não há atributos nem modelos**. A tabela de cada coorte é a base dos próximos notebooks, que vão calcular os atributos da janela de observação de cada linha.
+Ainda **não há atributos nem modelos**. No pipeline do [documento 01](01_coleta_e_validacao_dos_dados.md) (seção 2), esta etapa conclui o **pré-processamento**: define a coorte, o tempo zero dos eventos e a variável alvo.
 
-No pipeline do [documento 01](01_coleta_e_validacao_dos_dados.md) (seção 2), esta etapa conclui o **pré-processamento**: define a coorte, o tempo zero dos eventos e a variável alvo.
+### 1.1. O foco no choque séptico
 
-### 1.1. Uma mudança de foco: o choque séptico
+Na maior parte das sepses, os critérios aparecem **antes da UTI ou nas primeiras horas dela** (seção 5.2). Para esses pacientes, não há histórico dentro da UTI antes do evento, e um modelo que prevê o **início da sepse** só serve para uma minoria.
 
-O notebook 02 confirmou, com dados, a ponderação S1 do documento 03: **na maior parte das sepses, os critérios aparecem antes da UTI ou nas primeiras horas dela** (seção 3.2), nas duas definições da sepse. Para esses pacientes, não há histórico dentro da UTI antes do evento, e um modelo que prevê o **início da sepse** só serve para uma minoria.
-
-A **piora** desses pacientes, a evolução para **choque séptico**, acontece dentro da UTI. Por isso, o projeto passa a ter o **modelo de choque séptico entre os pacientes com sepse** como modelo principal, conforme a recomendação das decisões 2 e 7 do documento 03. O modelo de sepse continua, como complementar.
+A **piora** desses pacientes, a evolução para **choque séptico**, acontece dentro da UTI. Por isso, o **modelo principal** do projeto prevê o choque séptico **entre os pacientes com sepse** (decisões 2 e 7). O modelo de sepse continua, como complementar.
 
 ## 2. O desenho comum aos dois notebooks
 
@@ -40,204 +36,205 @@ Cada estadia gera **uma única linha** ([documento 02](02_exploracao_das_tabelas
 positivo:   entrada ──────[ janela 12h ]t_pred[ horizonte 6h ]t₀──────── saída    → rótulo 1
 negativo:   entrada ──────[ janela 12h ]t_pred[ horizonte 6h ]─────────── saída    → rótulo 0
                                           ▲
-                        o mesmo t_pred de um positivo (amostragem pelo conjunto de risco)
+                        o mesmo t_pred de um positivo (seção 3.3)
 ```
 
 - **Positivos:** `t_pred = t₀ − 6h`, desde que a janela de 12h caiba **dentro da UTI**. Os eventos que começam cedo demais são **excluídos**, e não tratados como negativos: são eventos verdadeiros, e entrar com rótulo 0 ensinaria o modelo a errar.
-- **Negativos:** não têm t₀, então o `t_pred` precisa ser escolhido, de modo que os dois grupos sejam avaliados em **horas parecidas da estadia** (o objetivo do pareamento pelo tempo de UTI do documento 02, mas com outro método de sorteio). Para cada positivo, são sorteadas até **10 estadias sem o evento que ainda estavam em risco** naquele momento, e cada uma recebe o mesmo `t_pred`. A primeira versão fazia o contrário, sorteando um `t_pred` para cada negativo, e não deu certo. A seção 6.1 explica as duas versões.
+- **Negativos:** não têm t₀. Cada um recebe o `t_pred` de um positivo, sorteado entre as estadias que ainda estavam em risco naquele momento (seção 3.3).
 
 A forma das **janelas deslizantes** (documento 02, seção 4.11, forma "b") fica para depois. Ela reaproveita as mesmas coortes.
 
 ### 2.2. Parâmetros no topo
 
-Todas as escolhas que podem mudar ficam na primeira célula: janela (`JANELA_H = 12`), horizonte (`HORIZONTE_H = 6`), semente dos sorteios (`SEMENTE = 42`), negativos por positivo (`K_NEGATIVOS = 10`) e, no notebook 03, os parâmetros da definição do choque. O nome do arquivo de saída inclui a definição da sepse, a janela e o horizonte (por exemplo, `coorte_choque_physionet_j12_h6.parquet`). Assim, cada experimento fica num arquivo próprio e um não sobrescreve o outro.
+Todas as escolhas que podem mudar ficam na primeira célula de cada notebook: janela (`JANELA_H = 12`), horizonte (`HORIZONTE_H = 6`), semente dos sorteios (`SEMENTE = 42`), negativos por positivo (`K_NEGATIVOS = 10`), definição da sepse (`DEFINICAO_SEPSE`) e, no notebook 03, os parâmetros do choque e o início da avaliação (`INICIO_AVALIACAO`). As análises de sensibilidade das decisões 3 e 10 são feitas mudando um parâmetro e rodando o notebook de novo. A da decisão 6 é um filtro na coorte salva.
 
-A semente fixa garante que o sorteio é **reprodutível**: rodar o notebook de novo gera exatamente a mesma coorte.
+O nome do arquivo de saída inclui a definição da sepse, a janela e o horizonte (por exemplo, `coorte_choque_physionet_j12_h6.parquet`), para um experimento não sobrescrever o outro. A semente fixa garante que o sorteio é **reprodutível**.
 
-### 2.3. Decisões pendentes viram marcações, não filtros
-
-Quando uma escolha ainda depende do orientador, a estadia **não é excluída**: ganha uma coluna de marcação (por exemplo, `suspeita_rotina`). As versões alternativas da coorte saem da mesma tabela, com um filtro, sem refazer nada.
-
-### 2.4. Divisão treino/teste por paciente
+### 2.3. Divisão treino/teste por paciente
 
 A divisão é feita **uma vez só**, no fim de cada notebook, e salva junto com a coorte:
 
 - **por paciente** (`subject_id`): todas as estadias de um paciente ficam do mesmo lado, para o modelo não acertar por reconhecer o paciente ([documento 02](02_exploracao_das_tabelas.md), seção 6.6);
-- **estratificada:** a proporção de positivos fica parecida nos dois lados;
-- **80/20:** o `StratifiedGroupKFold` do scikit-learn divide os pacientes em 5 partes, e a primeira vira o teste. Ele roda **sem** `shuffle`: na versão instalada (1.7.2), o `shuffle=True` desfaz a estratificação (seção 6.4). O sorteio é feito antes, dando a cada paciente um número aleatório que serve de grupo.
+- **estratificada:** a proporção de positivos fica igual nos dois lados;
+- **80/20:** o `StratifiedGroupKFold` do scikit-learn divide os pacientes em 5 partes, e a primeira vira o teste.
 
-O **conjunto de teste fica guardado** até o fim da modelagem. Toda escolha de atributos, algoritmos e hiperparâmetros usa só o treino, com validação cruzada.
+O `StratifiedGroupKFold` roda **sem** `shuffle`. Na versão instalada (1.7.2), o `shuffle=True` embaralha a tabela de contagens de classe sem embaralhar junto a identificação dos grupos: a divisão continua por paciente, mas deixa de ser estratificada (num teste com dados sintéticos do tamanho da coorte do choque, a diferença de positivos entre treino e teste chegou a 1,3 ponto). O sorteio é feito antes, dando a cada paciente um número aleatório que serve de grupo. O mesmo cuidado vale para a validação cruzada do notebook 05.
 
-As divisões dos dois notebooks são **independentes**: os modelos são treinados e avaliados separadamente, então um paciente pode estar no treino de um e no teste do outro.
+O **conjunto de teste fica guardado** até o fim da modelagem. As divisões dos dois notebooks são **independentes**.
 
-### 2.5. Conferências
+### 2.4. Conferências
 
-Cada seção termina com um bloco **"O que conferir"**, com os números de referência dos documentos anteriores para comparação manual. No fim, uma célula verifica automaticamente as **regras do desenho**: uma linha por estadia, janela e horizonte dentro da UTI, nenhum paciente nos dois lados da divisão etc. Se alguma regra falhar, o notebook para. Nos dois notebooks, **todas as regras passaram**.
+Cada seção dos notebooks termina com um bloco **"O que conferir"**, com os números de referência. No fim, uma célula verifica automaticamente as **regras do desenho**: uma linha por estadia, janela e horizonte dentro da UTI, cada negativo com o `t_pred` do seu par, nenhum paciente nos dois lados da divisão, proporção de positivos igual no treino e no teste etc. Se alguma regra falhar, o notebook para. Nos dois notebooks, **todas as regras passaram**.
 
-### 2.6. Código compartilhado
-
-A conexão com o banco (a função `sql()` para consultas e a `executar()` para comandos como `CREATE TABLE`) e o estilo dos gráficos saíram do notebook 01 e foram para `src/`, para todos os notebooks usarem o mesmo código:
+### 2.5. Código compartilhado
 
 | Arquivo | Conteúdo |
 |---|---|
-| `src/db.py` | Conexão com o PostgreSQL (credenciais do `.env`) e a função `sql()`, que devolve um DataFrame |
+| `src/db.py` | Conexão com o PostgreSQL (credenciais do `.env`): `sql()` para consultas, que devolve um DataFrame, e `executar()` para comandos como `CREATE TABLE` |
+| `src/sepse.py` | `criar_tabela_sepse`, que cria a tabela de sepse de cada definição no schema `tcc` do banco (seção 3.2) |
+| `src/amostragem.py` | `amostrar_conjunto_de_risco`, que sorteia os negativos (seção 3.3) |
 | `src/graficos.py` | Cores e estilo do matplotlib |
-| `src/amostragem.py` | A função `amostrar_conjunto_de_risco`, que sorteia os negativos (seção 6.1) |
-| `src/sepse.py` | A função `criar_tabela_sepse`, que cria a tabela de sepse de cada definição no schema `tcc` do banco (seção 6.5) |
 
-## 3. Modelo de sepse (notebook 02)
+## 3. Decisões
 
-### 3.1. Coorte e rótulos
+### 3.1. Quadro de decisões
 
-Para ter uma janela de 12h dentro da UTI e ainda 6h de antecedência, o t₀ da sepse precisa estar a pelo menos **18h** da entrada. O t₀ é o primeiro entre a suspeita de infecção e o SOFA ≥ 2 (decisão 1 do documento 03), na definição de sepse no estilo do PhysioNet 2019 (decisão 3, seção 6.5).
+As decisões 1 a 8 vêm das ponderações do [documento 03](03_variaveis_alvo_e_escores.md) (seção 4); as demais surgiram nesta etapa.
 
-| Etapa | Estadias | mimic-code (sensibilidade) |
+| # | Decisão | Escolha | Sensibilidade | Referências | Detalhes |
+|---|---|---|---|---|---|
+| 1 | t₀ da sepse | O **primeiro** entre a suspeita de infecção e o SOFA ≥ 2 | — | Reyna et al. 2020 | Documento 03, seção 4.2 |
+| 2 | Sepses que começam antes ou no início da UTI | Excluídas do modelo de sepse; o **choque** passa a ser o modelo principal | — | — | Documento 03, S1; seção 5.2 |
+| 3 | Definição da sepse (profilaxia e rastreamento) | **Estilo PhysioNet 2019:** antibiótico IV mantido por 72h e hemocultura | A `sepsis3` da mimic-code (`DEFINICAO_SEPSE = "mimic"`) | Reyna et al. 2020; Rockenschaub et al. 2023; Rhee et al. 2017; Seymour et al. 2016 | Seção 3.2 |
+| 4 | Negativos com suspeita sem disfunção | **Pendente:** avaliar à parte no teste do modelo de sepse | — | — | Documento 03, S4 |
+| 5 | Reposição volêmica no choque | **Omitida**; declarar a limitação | — | Singer et al. 2016 | Documento 03, C1 |
+| 6 | Lactato no choque | **Exigido** (lactato > 2 mmol/L) | Sem os negativos com vasopressor e nenhum lactato medido | Singer et al. 2016; Shankar-Hari et al. 2016 | Seção 3.5 |
+| 7 | População do modelo de choque | **Só as estadias com sepse** | — | — | Documento 03, C4 |
+| 8 | Escores de referência | SOFA e qSOFA **no `t_pred`** (a implementar) | — | Vincent et al. 1996; Seymour et al. 2016 | Documento 03, seção 2.9 |
+| 9 | Momento da predição dos negativos | **Amostragem pelo conjunto de risco**, até 10 negativos por positivo | — | Lubin e Gail 1984 | Seção 3.3 |
+| 10 | Início da avaliação no choque | No **t₀ da sepse**, o primeiro critério | Só com todos os critérios (`INICIO_AVALIACAO = "todos_criterios"`) | — | Seção 3.4 |
+| 11 | Parâmetros da definição do choque | **Pendente:** tolerância de 6h entre lactato e vasopressor; busca de 24h antes a 72h depois do t₀ da sepse | Outros valores | A buscar | Documento 03, C6 |
+| 12 | Janela do SOFA na definição da sepse | **A da mimic-code:** SOFA ≥ 2 entre 48h antes e 24h depois da suspeita | — | Seymour et al. 2016 | Seção 3.2 |
+
+### 3.2. A definição da sepse (decisões 3 e 12)
+
+**O problema.** Na `sepsis3` da mimic-code, qualquer antibiótico com qualquer cultura caracteriza suspeita de infecção. A cefazolina da profilaxia cirúrgica e os swabs de rastreamento de MRSA, procedimentos de rotina, entram como suspeita: **28,6%** das sepses, e a maioria na UTI cardiovascular (documento 03, ponderação S2). Pacientes recém-operados viram "sepse" sem infecção.
+
+**O que a literatura faz.** Os trabalhos que tratam a profilaxia não filtram pelo nome do antibiótico:
+
+| Trabalho | Como trata a profilaxia e o rastreamento |
+|---|---|
+| Seymour et al. 2016 (validação do Sepsis-3) e a `sepsis3` da mimic-code | Qualquer antibiótico e qualquer cultura, nas janelas de 72h e 24h |
+| PhysioNet/CinC Challenge 2019 [Reyna et al. 2020] | Só antibiótico **intravenoso**, administrado por **pelo menos 72h consecutivas**, e só **hemocultura** |
+| Rockenschaub et al. 2023 (MIMIC-IV, eICU, HiRID e AUMCdb) | Antibiótico contínuo por **≥ 3 dias** (ou até o óbito), "para excluir antibióticos profiláticos" |
+| CDC Adult Sepsis Event [Rhee et al. 2017] | Hemocultura e **pelo menos 4 dias** de antibiótico (menos, em caso de óbito) |
+| Johnson et al. 2018 (MIMIC-III) | Exclui os pacientes do serviço de cirurgia cardiotorácica |
+
+**A decisão 3: a definição no estilo do PhysioNet 2019.** A regra da duração elimina a profilaxia, que é curta, qualquer que seja o antibiótico, e mantém a cefazolina usada como tratamento. A regra da hemocultura elimina o rastreamento sem uma lista de amostras.
+
+**Como foi implementado** (`src/sepse.py`). A tabela de sepse é criada pelo próprio projeto, no schema `tcc` do banco, seguindo a lógica da `sepsis3` da mimic-code passo a passo. Só muda o que conta como suspeita:
+
+| | `physionet` (principal) | `mimic` (sensibilidade) |
+|---|---|---|
+| Antibiótico | Só intravenoso (`IV`, `PB`, `IV DRIP`, `IV BOLUS`, `IV INFUSION`) | Qualquer via, menos tópica, ocular e otológica |
+| Duração do antibiótico | Um antibiótico IV ativo em cada um dos 3 dias a partir do início, ou em todos os dias até o óbito | Não exigida |
+| Cultura | Só hemocultura (`BLOOD CULTURE` e `BLOOD CULTURE ( MYCO/F LYTIC BOTTLE)`) | Qualquer amostra |
+| Janelas, SOFA ≥ 2, antibiótico iniciado na UTI | Iguais | Iguais |
+
+- A duração conta **qualquer antibiótico IV** do paciente, porque a troca de antibiótico é comum.
+- A exceção do óbito segue Rhee et al. e Rockenschaub et al. Sem ela, os pacientes mais graves, que morrem nos primeiros dias, sairiam da sepse.
+- **Conferência:** a versão `mimic` reproduz a `mimiciv_derived.sepsis3` **exatamente**: as mesmas 41.296 estadias, sem nenhuma diferença nos horários.
+
+**O efeito:**
+
+| | `physionet` | `mimic` |
 |---|---:|---:|
-| Estadias de UTI na MIMIC-IV | 94.458 | 94.458 |
-| Com 18 anos ou mais | 94.458 | 94.458 |
-| Estadias com sepse | 25.188 | 41.296 |
-| (−) Sepse com t₀ antes de 18h de UTI | −22.633 | −38.980 |
-| (−) Sem sepse e com menos de 18h de UTI | −8.976 | −8.230 |
-| **Elegíveis** | **62.849** | 47.248 |
-| positivos (rótulo 1) | 2.555 | 2.316 |
-| candidatos a negativo | 60.294 | 44.932 |
-| (−) Candidatos não sorteados (até 10 negativos por positivo, seção 3.4) | −35.131 | −22.312 |
-| **Coorte final** | **27.718** | 24.936 |
-| positivos (rótulo 1) | 2.555 | 2.316 |
-| negativos (rótulo 0) | 25.163 | 22.620 |
+| Estadias com sepse | **25.188 (26,7%)** | 41.296 (43,7%) |
+| Mortalidade hospitalar das sepses | **25,0%** | 18,1% |
+| Suspeita por cefazolina ou rastreamento | **2,5%** | 28,3% |
+| Estadias com choque | 5.956 (23,6% das sepses) | 9.662 (23,4%) |
+| Mortalidade hospitalar dos choques | **46,1%** | 31,1% |
+| Positivos do modelo de choque | **1.124** | 1.311 |
+| Positivos do choque na UTI cardiovascular | 109 | 234 |
+| Positivos do modelo de sepse | 2.555 | 2.316 |
 
-- O filtro de idade não tira ninguém, porque a MIMIC-IV só tem adultos. Ele aparece na tabela para o critério ficar explícito na metodologia.
-- Só **10,1%** das 25.188 sepses entram na coorte (5,6% na mimic-code). O modelo passa a prever as **sepses que surgem durante a UTI**, um grupo diferente da sepse em geral (em boa parte, infecções adquiridas na própria UTI). Isso precisa estar claro no texto.
-- Há **mais** positivos que na mimic-code, embora haja menos sepses. A suspeita passa a ser marcada pela hemocultura e pelo antibiótico IV mantido, que costumam vir depois das culturas de rotina da admissão, e o t₀ de parte das sepses fica mais tarde. Há também mais candidatos a negativo, porque as estadias que deixaram de ter sepse passam a ser candidatas.
-- As contagens batem com os valores de referência calculados antes, com outra consulta (seção 6.5).
-- Com até 10 negativos por positivo, os positivos são **9,2%** da coorte. Essa proporção é **definida pelo desenho**, não é a prevalência real (seção 6.1). Com classes desbalanceadas, a acurácia não serve como métrica, e a **AUPRC** é a principal, comparada com essa proporção.
+- **A sepse fica mais grave e mais plausível.** A mortalidade dos choques passa dos **40%** do consenso Sepsis-3 [Singer et al. 2016], o que dá validade clínica à definição. O pós-operatório cardíaco perde peso.
+- **O modelo de choque perde 187 positivos (−14%)**. É o custo da definição.
+- **O modelo de sepse ganha positivos**, embora haja menos sepses. A suspeita passa a ser marcada pela hemocultura e pelo antibiótico IV mantido, que costumam vir depois das culturas de rotina da admissão, e o t₀ de parte das sepses fica mais tarde.
+- **516 estadias estão na `physionet` e não na `mimic`.** Não é erro: a lógica da mimic-code associa cada antibiótico a **uma** cultura, a primeira dentro da janela. Contando só hemoculturas, a cultura associada pode mudar, e com ela a janela em que se procura o SOFA ≥ 2.
 
-### 3.2. As sepses que começam antes da UTI
+**A decisão 12: a janela do SOFA da mimic-code.** O PhysioNet também muda a janela do SOFA (24h antes a 12h depois da suspeita) e exige um **aumento** de 2 pontos. Aqui ficaram a janela de 48h antes a 24h depois e o SOFA ≥ 2 do estudo de validação do Sepsis-3 [Seymour et al. 2016], por três motivos: a única diferença entre as definições fica sendo a suspeita de infecção; as janelas são as do Sepsis-3; e o modelo de choque quase não muda (1.124 positivos com a janela atual, 1.119 com a do PhysioNet e 1.062 com a janela e o aumento de 2 pontos, medidos com consultas agregadas).
 
-O notebook 02 tem uma seção só sobre as sepses excluídas, para entender **quem são** esses pacientes.
+**Limitações:**
+- A duração vem das **prescrições**, não das administrações (`emar`), como na mimic-code. Rockenschaub et al. usaram administrações quando disponíveis.
+- Saber que o antibiótico durou 72h exige olhar 72h para frente. Isso vale para o **rótulo**, que é o gabarito, e nunca para os atributos.
 
-**Um lembrete:** "sepse antes da UTI" não quer dizer que o paciente não foi para a UTI. A tabela de sepse só tem estadias de UTI. O que cai antes da entrada é o **t₀**, o primeiro dos critérios. O rótulo é calculado depois, com dados da própria UTI: o antibiótico, por exemplo, precisa ter sido prescrito na UTI.
+### 3.3. O momento da predição dos negativos (decisão 9)
 
-**Quando a sepse começa:**
+**O problema.** Os negativos não têm t₀, e o `t_pred` deles precisa ficar em **horas parecidas da estadia** com o dos positivos. Os atributos da janela mudam ao longo da estadia: as primeiras horas de UTI têm recuperação pós-operatória, sedação, mais exames e sinais vitais instáveis. Se os negativos forem avaliados sobretudo no começo e os positivos mais tarde, o modelo aprende a reconhecer **"começo × meio da estadia"**, e não o evento ([documento 02](02_exploracao_das_tabelas.md), seção 4.11).
 
-| t₀ em relação à entrada na UTI | Estadias | % | % na mimic-code |
+A primeira versão sorteava, **para cada negativo**, um dos `t_pred` dos positivos que coubesse na estadia. Os valores altos só cabem em estadias longas, e as estadias sem o evento são curtas: a mediana do `t_pred` ficou em **18,8h nos negativos e 46,3h nos positivos** no modelo de sepse, e em 21,0h e 28,8h no de choque.
+
+**A decisão: amostragem pelo conjunto de risco**, o desenho clássico de caso-controle aninhado [Lubin e Gail 1984]. O sorteio é invertido: para cada positivo com `t_pred = h`, sorteiam-se até `K_NEGATIVOS = 10` estadias sem o evento que estavam **em risco** em *h*, e cada uma recebe o mesmo `t_pred = h`:
+
+```
+positivo com t_pred = 40h:       entrada ───────────────── 40h ── 46h ──── saída
+                                                             │
+negativos em risco em 40h:       entrada ─────────────────── │ ──────── saída   ✓ pode ser sorteado
+                                 entrada ─────────────────── │ ── saída         ✓ (saída depois de 46h)
+                                 entrada ────────── saída    │                  ✗ já saiu da UTI
+```
+
+O "em risco" segue as regras de cada modelo: no de sepse, a estadia precisa estar na UTI até *h* + 6h; no de choque, *h* precisa cair no intervalo válido da sepse sem choque (seção 4.3).
+
+Detalhes da implementação (`src/amostragem.py`):
+- **Sem reposição:** cada estadia é sorteada no máximo uma vez, para manter **uma linha por estadia**.
+- **Os positivos com menos candidatos são atendidos primeiro.** Os `t_pred` altos só têm estadias longas em risco, que são poucas. Empates são desfeitos por sorteio, com a semente fixa.
+- **Se faltar candidato**, o positivo recebe os que houver.
+- **Rastreabilidade:** cada negativo guarda o `stay_id` do positivo para o qual foi sorteado (`stay_id_par`).
+
+**Consequências:**
+- **A proporção de positivos passa a ser definida pelo desenho:** perto de 1 para 10, ou seja, **~9%**. Ela **não é a prevalência real**. Na avaliação, a AUPRC tem de ser comparada com essa proporção, que é a AUPRC de um modelo que chuta ao acaso.
+- **Por que 10:** é um valor comum em caso-controle aninhado. Acima de 5 controles por caso, o ganho de precisão estatística é pequeno, e 10 ainda deixa candidatos suficientes para os `t_pred` mais altos.
+- **Negativos só entre estadias que nunca têm o evento**, para manter um rótulo único por estadia.
+
+**O resultado:** as distribuições do `t_pred` ficaram praticamente iguais.
+
+| | Mediana dos negativos | Mediana dos positivos | D de Kolmogorov-Smirnov |
 |---|---:|---:|---:|
-| Antes da entrada | 14.305 | 56,8 | 56,0 |
-| 0 a 6h | 7.493 | 29,7 | 35,8 |
-| 6 a 18h | 835 | 3,3 | 2,6 |
-| **18h ou mais (coorte)** | **2.555** | **10,1** | 5,6 |
+| Choque | 32,7h | 32,7h | **0,000** |
+| Sepse | 58,6h | 59,7h | **0,012** |
 
-**O que aconteceu antes da entrada**, nas 14.305 estadias com t₀ antes da UTI:
+Na sepse, a pequena diferença vem dos 64 positivos com `t_pred` a partir de 124,3h, que receberam menos de 10 negativos.
 
-| Componente da sepse antes da entrada | % das estadias |
+### 3.4. O início da avaliação no choque (decisão 10)
+
+No modelo de choque, o paciente só pode ser avaliado depois que **tem sepse**. Mas o t₀ da sepse é o **primeiro** critério, quase sempre a coleta da cultura; o antibiótico e o SOFA ≥ 2 podem vir horas depois. Na mediana, os três critérios se completam **11,5h** depois do t₀ da sepse.
+
+| Início da avaliação | Positivos do choque |
 |---|---:|
-| Cultura colhida | 99,5 |
-| Antibiótico prescrito | 0,0 |
-| SOFA ≥ 2 | 1,6 |
+| **Desde o t₀ da sepse, o primeiro critério** | **1.124** |
+| Só com todos os critérios (cultura, antibiótico e SOFA ≥ 2) | 684 (−39%) |
 
-O t₀ fica antes da UTI **por causa da cultura**, agora sempre uma hemocultura. O antibiótico nunca vem antes, porque só contam as prescrições iniciadas na UTI (documento 03, seção 3.3). Na mediana, a cultura foi colhida **4,5h antes** da entrada: é o paciente que passa pelo pronto-socorro, tem hemocultura colhida lá e sobe para a UTI, onde o antibiótico é prescrito.
+**61,7% dos choques** começam antes de os três critérios estarem presentes: o paciente fica hipotenso, colhe a cultura, mede o lactato e começa o vasopressor e o antibiótico nas mesmas horas. O choque costuma vir **junto com** o diagnóstico de sepse, não depois dele.
 
-**De onde vieram** (a última unidade da mesma internação antes da entrada na UTI, pela tabela `transfers`), em % de cada grupo:
+**A decisão: a avaliação começa no t₀ da sepse.** A versão rígida deixaria só 684 positivos, cerca de 137 no teste. O texto precisa deixar claro que a população é de **pacientes com suspeita de infecção que depois se confirmaram como sepse**: a entrada na coorte depende de fatos posteriores ao `t_pred` (o antibiótico prescrito e mantido por 72h, o SOFA ≥ 2). No hospital, o modelo seria aplicado a todos os pacientes com suspeita, e o desempenho medido aqui pode não valer integralmente para essa população maior.
 
-| Unidade anterior | t₀ antes da entrada | 0 a 6h | 6 a 18h | 18h ou mais (coorte) |
-|---|---:|---:|---:|---:|
-| **Pronto-socorro** (`Emergency Department` e `Emergency Department Observation`) | **68,6** | 22,2 | 41,4 | 42,1 |
-| Recuperação pós-anestésica (`PACU`) | 3,0 | 5,1 | 12,7 | 11,7 |
-| Sala de espera de alta (`Discharge Lounge`) | 5,5 | 3,3 | 6,7 | 6,7 |
-| Enfermarias clínicas (`Medicine`, `Med/Surg`) | 8,3 | 12,9 | 8,6 | 9,2 |
-| Transplante | 3,2 | 4,1 | 2,6 | 3,1 |
-| Outras | 11,0 | 18,6 | 16,0 | 15,2 |
-| Sem registro antes da UTI | 0,5 | 33,8 | 11,9 | 12,0 |
+A versão rígida fica como análise de sensibilidade, no parâmetro `INICIO_AVALIACAO = "todos_criterios"` do notebook 03, que salva em `coorte_choque_physionet_todos_criterios_j12_h6.parquet`.
 
-A maioria das sepses com t₀ antes da entrada vem do **pronto-socorro**: o paciente **chega à UTI já com a suspeita de infecção**. No grupo de 0 a 6h, um terço não tem registro de unidade anterior, o que sugere admissão direta na UTI. Comparado com a mimic-code, a recuperação pós-anestésica pesa bem menos entre as sepses precoces (3,0% contra 9,4%): a profilaxia cirúrgica saiu pela definição.
+### 3.5. O lactato no choque (decisão 6)
 
-**Em que estado chegaram:**
+O lactato não é medido em todos os pacientes. Um choque de verdade, sem lactato pedido, vira negativo. Em todas as 25.188 sepses:
 
-| Grupo | Estadias | SOFA mediano na 1ª hora de UTI | % com SOFA ≥ 2 na 1ª hora | Idade mediana | Mortalidade hospitalar |
-|---|---:|---:|---:|---:|---:|
-| t₀ antes da entrada | 14.305 | 2 | 54,1 | 68 | 22,3% |
-| 0 a 6h | 7.493 | 2 | 56,9 | 66 | 29,3% |
-| 6 a 18h | 835 | 1 | 30,9 | 64 | 24,4% |
-| **18h ou mais (coorte)** | 2.555 | 1 | 40,5 | 66 | **27,2%** |
-
-- **Mais da metade** das sepses precoces já tem SOFA ≥ 2 na primeira hora de UTI. Esse número é provavelmente **subestimado**: antes da UTI só há exames de laboratório, sem sinais vitais, e os componentes do SOFA sem medição valem zero.
-- As sepses da coorte, que começam depois de 18h de UTI, têm mortalidade de **27,2%** (22,2% na mimic-code). A mortalidade é mais alta em todos os grupos que na mimic-code, porque os pós-operatórios sem infecção saíram.
-
-**Conclusão da seção:** a maior parte das sepses **já chega à UTI** com a suspeita de infecção, e metade delas com SOFA ≥ 2 na primeira hora. Isso não quer dizer que chegam com a sepse completa: só **0,6%** têm os dois critérios antes da entrada, porque o antibiótico só conta se for prescrito na UTI. Mas, mesmo exigindo os dois critérios, **67,6%** das sepses estão completas antes da UTI ou nas primeiras 6h (72,4% na mimic-code; documento 03, seção 4.2). Para esses pacientes, há pouco ou nenhum histórico dentro da UTI antes do evento, e prever o início da sepse não faz sentido. É o argumento para o foco no choque séptico (seção 1.1).
-
-### 3.3. Profilaxia cirúrgica e culturas de rastreamento
-
-A suspeita de infecção pode vir de **rotina**, sem relação com infecção: a **cefazolina** da profilaxia cirúrgica e as **culturas de rastreamento** (`MRSA SCREEN` e `Staph aureus swab`), colhidas na admissão de muitas UTIs (documento 03, seção 3.5). A decisão 3 resolveu o problema pela definição da sepse (seção 6.5), e a marcação `suspeita_rotina` passou a ser uma conferência.
-
-| Grupo | % com suspeita de rotina | % na mimic-code |
-|---|---:|---:|
-| Todas as sepses | **2,5** | 28,6 |
-| Positivos da coorte | **3,2** | 12,4 |
-
-A definição funcionou: a suspeita de rotina caiu de 28,6% para 2,5% das sepses. O rastreamento sumiu, porque só a hemocultura conta. O que sobra é cefazolina mantida por 72h ou mais, que é tratamento, e não profilaxia. Na UTI cardiovascular, onde a profilaxia era a maioria das suspeitas na mimic-code, só **5,4%** dos positivos da coorte têm suspeita por cefazolina (12,9% na mimic-code).
-
-### 3.4. O momento da predição
-
-Para cada positivo com `t_pred = h`, o notebook sorteia até 10 estadias sem sepse **em risco** em *h*: estadias que ainda estavam na UTI com o horizonte inteiro (`h + 6h ≤ saída`). Cada estadia sorteada recebe o mesmo `t_pred = h` (seção 6.1).
-
-| Momento da predição (horas desde a entrada) | Negativos | Positivos |
-|---|---:|---:|
-| Percentil 25 | 29,8 | 30,2 |
-| **Mediana** | **58,6** | **59,7** |
-| Percentil 75 | 111,7 | 114,7 |
-| Percentil 90 | 176,9 | 183,0 |
-
-- As duas distribuições ficaram **praticamente iguais**: a distância **D** de Kolmogorov-Smirnov é **0,012** (0 = distribuições iguais; 0,021 na mimic-code).
-- **2.491** dos 2.555 positivos receberam os 10 negativos. Os **64** restantes receberam menos (7 nenhum), todos com `t_pred` a partir de **124,3h**: há poucas estadias sem sepse tão longas. A pequena diferença entre as curvas fica restrita a essa cauda.
-- Foram sorteados **25.163** dos 60.294 candidatos.
-- O `t_pred` mediano é mais alto que na mimic-code (59,7h contra 46,3h), porque o t₀ de parte das sepses ficou mais tarde.
-
-Na primeira execução, com o sorteio antigo e a mimic-code, a mediana dos negativos era **18,8h**, contra **46,3h** dos positivos.
-
-### 3.5. Divisão e perfil
-
-**Divisão:**
-
-| | Estadias | Pacientes | Positivos | % de positivos | % das estadias |
-|---|---:|---:|---:|---:|---:|
-| Treino | 22.174 | 19.103 | 2.044 | 9,22 | 80,0 |
-| Teste | 5.544 | 4.774 | 511 | 9,22 | 20,0 |
-
-**Perfil:**
-
-| | Negativos | Positivos | Positivos na mimic-code |
+| Grupo | Estadias | % das sepses | Mortalidade hospitalar |
 |---|---:|---:|---:|
-| Estadias | 25.163 | 2.555 | 2.316 |
-| Idade mediana | 67 | 66 | 67 |
-| % masculino | 55,7 | 59,1 | 55,5 |
-| Duração mediana da UTI | 3,3 dias | 13,8 dias | 10,9 dias |
-| Mortalidade hospitalar | 7,6% | **27,2%** | 22,2% |
+| Choque (vasopressor + lactato > 2) | 5.956 | 23,6 | 46,1% |
+| Vasopressor, lactato > 2, mas a mais de 6h do vasopressor | 373 | 1,5 | 34,0% |
+| Vasopressor, lactato medido e sempre ≤ 2 | 3.891 | 15,4 | 21,9% |
+| Vasopressor, **nenhum lactato medido** | 1.505 | 6,0 | **15,1%** |
+| Sem vasopressor | 13.463 | 53,5 | 17,4% |
 
-Os positivos são mais graves que a média das estadias de UTI. Os negativos são estadias que ficaram na UTI pelo menos até o `t_pred` + 6h, por isso têm duração mediana de 3,3 dias. A **duração da estadia** nunca pode virar atributo: só é conhecida na alta ([documento 02](02_exploracao_das_tabelas.md), seção 6.1). A mortalidade é descrição, também nunca atributo.
+- **O vasopressor com lactato medido e normal não é choque séptico** pelo Sepsis-3. O consenso separou esse grupo de propósito, porque ele tem mortalidade menor: 30,1% contra 42,3% com lactato > 2, ajustadas por risco [Shankar-Hari et al. 2016]. O rótulo 0 está **correto**.
+- **Só o grupo sem nenhum lactato medido tem rótulo incerto.** Mas a mortalidade dele (15,1%) é menor até que a de quem não recebeu vasopressor. Se houvesse muitos choques não detectados ali, ela ficaria perto dos 46%.
+- Os 373 com lactato alto longe do vasopressor dependem da tolerância de 6h (decisão 11).
 
-## 4. Modelo de choque séptico (notebook 03)
+**A decisão: a análise principal exige o lactato.** Na análise de sensibilidade, **saem da coorte** as sepses sem choque que receberam vasopressor e não tiveram **nenhum** lactato medido no período de busca (coluna `vasopressor_sem_lactato_medido`). Elas não viram positivas; só deixam de contar como negativas. Na coorte, são **830 dos 11.240 negativos (7,4%)**, e a coorte da sensibilidade fica com 11.534 estadias e os mesmos 1.124 positivos. A sensibilidade é um filtro na coorte salva, mantendo a mesma divisão treino/teste.
 
-### 4.1. A pergunta
+A alternativa de definir o choque como "sepse + vasopressor", sem o lactato, foi descartada: ela muda o evento previsto para "vai precisar de vasopressor" e inclui os 3.891 com lactato normal, que o Sepsis-3 diz explicitamente que não são choque.
+
+**O que a sensibilidade não resolve: o viés de medição.** Para ser positivo, alguém precisa ter **pedido** o lactato, e o médico pede quando já está preocupado. O modelo pode aprender a reconhecer a preocupação da equipe, e não a fisiologia do choque, se os atributos carregarem sinais do tipo "uma gasometria foi colhida na janela" (o lactato vem na mesma tabela `bg` do pH, da PaO₂ e do bicarbonato) ou "muitos exames foram pedidos". Isso se trata na escolha dos atributos do notebook 04.
+
+## 4. Modelo de choque séptico (notebook 03, principal)
+
+### 4.1. A pergunta e a definição do choque
 
 > **Este paciente com sepse vai evoluir para choque séptico nas próximas 6 horas?**
 
-É a opção (b) da ponderação C4 do documento 03: a população são **só as estadias com sepse**, e os negativos são as **sepses sem choque**.
-
-| | Modelo de sepse (notebook 02) | Modelo de choque (notebook 03) |
-|---|---|---|
-| **População** | Todas as estadias de UTI | Só as estadias com sepse |
-| **Evento** | Sepse (tabela de `src/sepse.py`) | Derivado no notebook |
-| **Negativos** | Estadias sem sepse | Sepses sem choque |
-| **Momento da predição** | Depois de 12h de UTI | Depois de 12h de UTI **e depois do t₀ da sepse** (decisão 10) |
-| **Marcações** | Suspeita de rotina (conferência) | Suspeita de rotina (conferência); vasopressor sem lactato medido (sensibilidade da decisão 6) |
-
-### 4.2. A definição operacional do choque
-
-A mimic-code não tem uma tabela de choque séptico. O notebook 03 usa a definição exploratória do documento 03 (seção 4.3), agora com os parâmetros configuráveis no topo:
+A população são **só as estadias com sepse**, e os negativos são as **sepses sem choque** (decisão 7). A mimic-code não tem uma tabela de choque séptico; ele é derivado no notebook:
 
 | Critério do Sepsis-3 | Como foi identificado | Tabela |
 |---|---|---|
-| Sepse | A estadia está na tabela de sepse (definição `physionet`, seção 6.5) | `tcc.sepsis3_physionet` |
+| Sepse | A estadia está na tabela de sepse (seção 3.2) | `tcc.sepsis3_physionet` |
 | Vasopressor para manter a PAM ≥ 65 mmHg | Algum período de vasopressor | `norepinephrine_equivalent_dose` |
 | Lactato > 2 mmol/L | Uma medição de lactato acima de 2 (`LACTATO_MIN`) | `bg` |
 | Apesar de reposição volêmica adequada | **Não verificado** (decisão 5) | — |
@@ -258,52 +255,49 @@ A mimic-code não tem uma tabela de choque séptico. O notebook 03 usa a defini�
                       │       t₀ do choque (o mais tardio dos dois)
 ```
 
-**Resultado:** **5.956 estadias com choque séptico**, **23,6%** das 25.188 sepses. Na mimic-code, eram 9.662 (23,4% das 41.296 sepses). A proporção quase não muda: a definição da sepse muda **quem tem sepse**, mas não a chance de evoluir para choque.
+**Resultado:** **5.956 estadias com choque séptico**, **23,6%** das 25.188 sepses.
 
-### 4.3. Quando o choque começa
+### 4.2. Quando o choque começa
 
-| t₀ do choque em relação à entrada na UTI | Estadias | % | % na mimic-code |
-|---|---:|---:|---:|
-| Primeiras 6h | 3.412 | 57,3 | 65,6 |
-| 6 a 18h | 1.267 | 21,3 | 19,7 |
-| 18 a 72h | 1.067 | 17,9 | 13,3 |
-| Mais de 72h | 210 | 3,5 | 1,3 |
+| t₀ do choque em relação à entrada na UTI | Estadias | % |
+|---|---:|---:|
+| Primeiras 6h | 3.412 | 57,3 |
+| 6 a 18h | 1.267 | 21,3 |
+| 18 a 72h | 1.067 | 17,9 |
+| Mais de 72h | 210 | 3,5 |
 
-O choque vem, na mediana, **7,0h depois do t₀ da sepse** (6,3h na mimic-code). Como a sepse, ele também costuma começar **cedo**: mais da metade nas primeiras 6h de UTI. Muitos pacientes **chegam em choque**. Mas a proporção de choques precoces caiu de 65,6% para 57,3%: parte deles era a vasoplegia do pós-operatório cardíaco, que saiu com a profilaxia.
+O choque vem, na mediana, **7,0h depois do t₀ da sepse**. Como a sepse, ele também costuma começar **cedo**: mais da metade nas primeiras 6h de UTI. Muitos pacientes **chegam em choque**, e esses casos saem da coorte por falta de histórico.
 
-### 4.4. Quem entra
+### 4.3. Quem entra
 
-**Positivos:** `t_pred = t₀ do choque − 6h`, desde que:
-- a janela de 12h caiba dentro da UTI (`t_pred ≥ 12h`);
-- o paciente **já tenha sepse** no momento da predição (`t_pred ≥ t₀ da sepse`, decisão 10). Senão, a pergunta "este paciente com sepse vai entrar em choque?" não faria sentido naquele momento.
+**Positivos:** `t_pred = t₀ do choque − 6h`, desde que a janela de 12h caiba dentro da UTI (`t_pred ≥ 12h`) e o paciente **já tenha sepse** no momento da predição (`t_pred ≥ t₀ da sepse`, decisão 10).
 
-**Negativos:** para cada positivo com `t_pred = h`, o notebook sorteia até 10 sepses sem choque **em risco** em *h*, e cada uma recebe o mesmo `t_pred` (seção 6.1). Uma sepse sem choque está em risco em *h* se *h* cai no seu intervalo válido:
+**Negativos:** para cada positivo com `t_pred = h`, o notebook sorteia até 10 sepses sem choque **em risco** em *h* (seção 3.3). Uma sepse sem choque está em risco em *h* se *h* cai no seu intervalo válido:
 
 ```
 entrada        max(12h, t₀ da sepse)                     min(saída, t₀ da sepse + 72h) − 6h
    │                   │◀──────── em risco neste trecho ─────▶│
 ```
 
-O início segue as mesmas regras dos positivos. O fim garante que o horizonte termina **dentro da UTI** e **dentro do período em que o choque foi procurado**. Depois das 72h, a ausência de choque não foi verificada, então não dá para afirmar que o rótulo é 0.
+O início segue as mesmas regras dos positivos. O fim garante que o horizonte termina **dentro da UTI** e **dentro do período em que o choque foi procurado**: depois das 72h, a ausência de choque não foi verificada.
 
-| Etapa | Estadias | mimic-code (sensibilidade) |
-|---|---:|---:|
-| Estadias de UTI com sepse | 25.188 | 41.296 |
-| Com 18 anos ou mais | 25.188 | 41.296 |
-|     com choque séptico | 5.956 | 9.662 |
-|     sem choque séptico | 19.232 | 31.634 |
-| (−) Choque antes de 18h de UTI ou antes de 6h depois do t₀ da sepse | −4.832 | −8.351 |
-| (−) Sepse sem choque com o intervalo válido vazio | −832 | −1.541 |
-| (−) Sepse sem choque não sorteada (até 10 negativos por positivo) | −7.160 | −16.983 |
-| **Coorte final** | **12.364** | 14.421 |
-| positivos (rótulo 1) | 1.124 | 1.311 |
-| negativos (rótulo 0) | 11.240 | 13.110 |
+| Etapa | Estadias |
+|---|---:|
+| Estadias de UTI com sepse | 25.188 |
+| Com 18 anos ou mais | 25.188 |
+|     com choque séptico | 5.956 |
+|     sem choque séptico | 19.232 |
+| (−) Choque antes de 18h de UTI ou antes de 6h depois do t₀ da sepse | −4.832 |
+| (−) Sepse sem choque com o intervalo válido vazio | −832 |
+| (−) Sepse sem choque não sorteada (até 10 negativos por positivo) | −7.160 |
+| **Coorte final** | **12.364** |
+| positivos (rótulo 1) | 1.124 |
+| negativos (rótulo 0) | 11.240 |
 
-- **18,9%** dos choques entram na coorte (13,6% na mimic-code). Todos os 1.124 positivos receberam os 10 negativos, e os positivos são **9,1%** da coorte, uma proporção definida pelo desenho.
-- O número de positivos bate com a estimativa feita antes da execução (seção 6.5).
-- A coorte é **menor** que na mimic-code (12.364 contra 14.421 estadias): são 187 positivos a menos, e cada positivo traz 10 negativos.
+- **18,9%** dos choques entram na coorte. Todos os 1.124 positivos receberam os 10 negativos, e os positivos são **9,1%** da coorte.
+- O filtro de idade não tira ninguém, porque a MIMIC-IV só tem adultos. Ele aparece na tabela para o critério ficar explícito na metodologia.
 
-### 4.5. O momento da predição
+### 4.4. O momento da predição
 
 | | Negativos | Positivos |
 |---|---:|---:|
@@ -317,28 +311,18 @@ O início segue as mesmas regras dos positivos. O fim garante que o horizonte te
 | Mediana | 33,7 | 31,5 |
 | Percentil 75 | 49,6 | 46,7 |
 
-- **Horas desde a entrada:** as distribuições são **iguais** (D = 0,000), porque todos os positivos receberam os 10 negativos.
-- **Horas desde o t₀ da sepse:** não são pareadas, e a diferença aumentou um pouco em relação à mimic-code (D = **0,069**, contra 0,045). Na mediana, os negativos são avaliados **2,2h mais tarde** em relação à sepse. A diferença é pequena, mas é uma pista que o modelo poderia usar: "há quanto tempo o paciente tem sepse". Ela não entra como atributo, mas os atributos da janela mudam com o tempo desde a sepse (o tratamento já começou, por exemplo). Vale acompanhar no notebook 04; se pesar, uma alternativa é parear por essa medida.
+- **Horas desde a entrada:** as distribuições são **iguais** (D = 0,000).
+- **Horas desde o t₀ da sepse:** não são pareadas, mas ficaram próximas (D = **0,069**). Na mediana, os negativos são avaliados **2,2h mais tarde** em relação à sepse. A diferença é pequena, mas é uma pista que o modelo poderia usar: os atributos da janela mudam com o tempo desde a sepse (o tratamento já começou, por exemplo). Vale acompanhar no notebook 04; se pesar, uma alternativa é parear por essa medida.
 
-Na primeira execução, com o sorteio antigo e a mimic-code, as medianas das horas desde a entrada eram **21,0h** nos negativos e **28,8h** nos positivos.
+### 4.5. Vasopressor, lactato e UTI de entrada
 
-### 4.6. Marcações
+| Grupo | % com vasopressor no período de busca | % com lactato medido no período de busca |
+|---|---:|---:|
+| Sepse sem choque (negativos) | 32,1 | 68,4 |
+| Choque séptico (positivos) | 99,0 | 100,0 |
 
-| Grupo | % com suspeita de rotina | % com vasopressor no período de busca | % com lactato medido no período de busca |
-|---|---:|---:|---:|
-| Sepse sem choque (negativos) | 2,5 | 32,1 | 68,4 |
-| Choque séptico (positivos) | 2,4 | 99,0 | 100,0 |
-
-- **Suspeita de rotina:** quase sumiu (2,5% e 2,4%, contra 25,3% nas duas classes na mimic-code). A definição `physionet` tirou a profilaxia e o rastreamento.
-- **Vasopressor:** quase todos os positivos têm vasopressor no período de busca, como esperado, porque ele faz parte da definição. O 1,0% restante tem o período de vasopressor começando logo depois do fim da busca, dentro da tolerância de 6h.
-- **Vasopressor sem lactato alto:** **32,1%** dos negativos (3.611 estadias) receberam vasopressor no período de busca sem lactato alto associado (28,8% na mimic-code):
-
-  | Negativos com vasopressor | Estadias | % dos negativos | Rótulo 0 |
-  |---|---:|---:|---|
-  | Com lactato medido (normal, ou alto longe do vasopressor) | 2.781 | 24,7 | **Correto** pelo Sepsis-3 |
-  | **Nenhum lactato medido** (`vasopressor_sem_lactato_medido`) | **830** | **7,4** | **Incerto** |
-
-  Só os 830 sem nenhum lactato medido podem ser **choque não detectado** (ponderação C3). Eles saem na análise de sensibilidade da decisão 6 (seção 6.2), que fica com **11.534 estadias**, os mesmos 1.124 positivos (9,7%).
+- Quase todos os positivos têm vasopressor no período de busca, porque ele faz parte da definição. O 1,0% restante tem o vasopressor começando logo depois do fim da busca, dentro da tolerância de 6h.
+- Dos negativos, **2.781 (24,7%)** tiveram vasopressor com lactato medido (rótulo 0 correto) e **830 (7,4%)** tiveram vasopressor e nenhum lactato medido (rótulo incerto, seção 3.5).
 
 **Por UTI de entrada**, entre os positivos:
 
@@ -348,230 +332,115 @@ Na primeira execução, com o sorteio antigo e a mimic-code, as medianas das hor
 | Clínica/cirúrgica (MICU/SICU) | 179 | 15,9 | 6,4 |
 | Coronariana (CCU) | 161 | 14,3 | 14,1 |
 | Cirúrgica (SICU) | 141 | 12,5 | 8,7 |
-| **Cardiovascular (CVICU)** | 109 | **9,7** | **15,7** |
+| Cardiovascular (CVICU) | 109 | 9,7 | 15,7 |
 | Trauma (TSICU) | 95 | 8,5 | 8,0 |
 | Neurológicas | 14 | 1,2 | 1,9 |
 
-No documento 03, **36,2%** de todos os choques vinham da UTI cardiovascular. Na coorte da mimic-code, eram 17,8% dos positivos (234); na `physionet`, são **9,7%** (109). A UTI clínica passa a ser a mais importante. A UTI cardiovascular ainda tem a maior proporção de positivos entre as UTIs grandes (15,7%), seguida de perto pela coronariana (14,1%), mas pesa pouco no total. A ponderação C2 (vasoplegia depois da cirurgia cardíaca) fica menos relevante.
+A UTI clínica concentra mais de um terço dos positivos. A UTI cardiovascular ainda tem a maior proporção de positivos entre as UTIs grandes (15,7%), seguida de perto pela coronariana (14,1%), mas pesa pouco no total: a vasoplegia do pós-operatório cardíaco (documento 03, ponderação C2) ficou menos relevante com a definição da sepse.
 
-### 4.7. Divisão e perfil
-
-**Divisão:**
+### 4.6. Divisão e perfil
 
 | | Estadias | Pacientes | Positivos | % de positivos | % das estadias |
 |---|---:|---:|---:|---:|---:|
 | Treino | 9.891 | 8.593 | 899 | 9,09 | 80,0 |
 | Teste | 2.473 | 2.158 | 225 | 9,10 | 20,0 |
 
-**Perfil:**
-
-| | Sepse sem choque | Choque séptico | Choque na mimic-code |
-|---|---:|---:|---:|
-| Estadias | 11.240 | 1.124 | 1.311 |
-| Idade mediana | 67 | 66 | 67 |
-| % masculino | 57,2 | 59,7 | 59,0 |
-| Duração mediana da UTI | 4,6 dias | 7,6 dias | 6,7 dias |
-| **Mortalidade hospitalar** | 19,2% | **56,2%** | 49,5% |
-
-A mortalidade do choque na coorte (**56,2%**) é maior que a de todos os choques da definição (46,1%) e passa com folga dos **40%** do consenso Sepsis-3 [Singer et al. 2016]. Os choques que começam depois de 18h de UTI são os mais graves. Isso dá **validade clínica** à definição usada e à coorte. Nas sepses sem choque da coorte, a mortalidade é de 19,2% (15,4% na mimic-code).
-
-## 5. As duas coortes lado a lado
-
-| | Sepse | Choque séptico |
+| | Sepse sem choque | Choque séptico |
 |---|---:|---:|
-| População | Estadias de UTI | Estadias com sepse |
-| Estadias com o evento | 25.188 | 5.956 |
-| Eventos aproveitados | 2.555 (10,1%) | 1.124 (18,9%) |
-| Negativos por positivo | até 10 | até 10 |
-| Coorte final | 27.718 | 12.364 |
-| % de positivos (pelo desenho) | 9,2 | 9,1 |
-| Positivos no treino / no teste | 2.044 / 511 | 899 / 225 |
-| D de Kolmogorov-Smirnov do `t_pred` | 0,012 | 0,000 |
-| `t_pred` mediano dos positivos | 59,7h | 32,7h |
-| Mortalidade dos positivos | 27,2% | 56,2% |
-| Arquivo | `coorte_sepse_physionet_j12_h6.parquet` | `coorte_choque_physionet_j12_h6.parquet` |
+| Estadias | 11.240 | 1.124 |
+| Idade mediana | 67 | 66 |
+| % masculino | 57,2 | 59,7 |
+| Duração mediana da UTI | 4,6 dias | 7,6 dias |
+| **Mortalidade hospitalar** | 19,2% | **56,2%** |
 
-Com **225 positivos no teste**, o modelo de choque vai ter **intervalos de confiança largos** nas métricas. Vale estimá-los por *bootstrap* na avaliação, e não reportar só o valor pontual.
+A mortalidade do choque na coorte (**56,2%**) é maior que a de todos os choques da definição (46,1%) e passa com folga dos **40%** do consenso Sepsis-3 [Singer et al. 2016]: os choques que começam depois de 18h de UTI são os mais graves. A **duração da estadia** e a mortalidade são só descrição e nunca podem virar atributos ([documento 02](02_exploracao_das_tabelas.md), seção 6.1).
 
-## 6. Problemas encontrados
+Com **225 positivos no teste**, as métricas vão ter **intervalos de confiança largos**. Vale estimá-los por *bootstrap* na avaliação.
 
-### 6.1. O pareamento do momento da predição (resolvido)
+## 5. Modelo de sepse (notebook 02, complementar)
 
-**O problema.** Na primeira execução, o sorteio deveria deixar a distribuição do `t_pred` igual nos dois grupos. No modelo de sepse, a mediana ficou em **18,8h nos negativos e 46,3h nos positivos**. No de choque, em 21,0h e 28,8h.
+### 5.1. Coorte e rótulos
 
-**A causa.** O primeiro sorteio escolhia, para cada negativo, um dos `t_pred` dos positivos **que coubesse na estadia**. Os valores altos só cabem em estadias longas, e as estadias sem sepse são **curtas**: duração mediana de 1,8 dia (~43h). Com o horizonte de 6h, o maior `t_pred` possível para a metade dos negativos fica abaixo de 37h, menos que o `t_pred` mediano dos positivos. O sorteio respeita a restrição, mas a distribuição dos negativos fica cortada nos valores altos.
+Para ter uma janela de 12h dentro da UTI e ainda 6h de antecedência, o t₀ da sepse precisa estar a pelo menos **18h** da entrada.
 
-**Por que importa.** O tempo desde a entrada não vai entrar como atributo, mas os atributos da janela **mudam ao longo da estadia**. As primeiras horas de UTI têm recuperação pós-operatória, sedação, mais exames colhidos e sinais vitais instáveis. Se os negativos são avaliados sobretudo no começo e os positivos mais tarde, o modelo pode aprender a reconhecer **"começo × meio da estadia"**, e não a sepse ou o choque. É o viés que o documento 02 (seção 4.11) já apontava.
+| Etapa | Estadias |
+|---|---:|
+| Estadias de UTI na MIMIC-IV | 94.458 |
+| Com 18 anos ou mais | 94.458 |
+| Estadias com sepse | 25.188 |
+| (−) Sepse com t₀ antes de 18h de UTI | −22.633 |
+| (−) Sem sepse e com menos de 18h de UTI | −8.976 |
+| **Elegíveis** | **62.849** |
+| positivos (rótulo 1) | 2.555 |
+| candidatos a negativo | 60.294 |
+| (−) Candidatos não sorteados (até 10 negativos por positivo) | −35.131 |
+| **Coorte final** | **27.718** |
+| positivos (rótulo 1) | 2.555 |
+| negativos (rótulo 0) | 25.163 |
 
-**As opções consideradas:**
+Só **10,1%** das sepses entram na coorte. O modelo prevê as **sepses que surgem durante a UTI**, um grupo diferente da sepse em geral (em boa parte, infecções adquiridas na própria UTI). Isso precisa estar claro no texto. Os positivos são **9,2%** da coorte, uma proporção definida pelo desenho.
 
-| Opção | Como funciona | Vantagens | Desvantagens |
-|---|---|---|---|
-| **(a) Amostragem pelo conjunto de risco** | Inverte o sorteio: para cada positivo com `t_pred = h`, sorteia *k* negativos entre as estadias **em risco** em *h* (ainda na UTI, sem o evento, com o horizonte inteiro) | Distribuição igual **por construção**; é o desenho clássico de caso-controle aninhado [Lubin e Gail 1984] | O número de negativos passa a ser até *k* × positivos, e os candidatos não sorteados ficam de fora |
-| (b) Pesos | Mantém o sorteio antigo e dá **pesos** aos negativos no treino, para a distribuição ponderada igualar a dos positivos | Não muda a coorte | Pesos muito grandes nas horas altas, com poucos negativos; complica a avaliação |
-| (c) Restringir a faixa | Usa só `t_pred` numa faixa em que os dois grupos têm dados (por exemplo, até 72h) | Simples | Perde parte dos positivos, que já são poucos |
-| (d) Janelas deslizantes | Todas as horas de todas as estadias entram | Resolve o problema por construção | É a segunda forma de montar os exemplos, mais cara; não substitui a forma por estadia |
+### 5.2. As sepses que começam antes da UTI
 
-**A solução adotada: (a), nos dois notebooks.** Para cada positivo, com `t_pred = h`, o notebook sorteia **até `K_NEGATIVOS` = 10** estadias sem o evento que estavam em risco em *h*. Cada sorteada recebe o mesmo `t_pred = h`:
+"Sepse antes da UTI" não quer dizer que o paciente não foi para a UTI: a tabela de sepse só tem estadias de UTI. O que cai antes da entrada é o **t₀**, o primeiro dos critérios.
 
-```
-positivo com t_pred = 40h:       entrada ───────────────── 40h ── 46h ──── saída
-                                                             │
-negativos em risco em 40h:       entrada ─────────────────── │ ──────── saída   ✓ pode ser sorteado
-                                 entrada ─────────────────── │ ── saída         ✓ (saída depois de 46h)
-                                 entrada ────────── saída    │                  ✗ já saiu da UTI
-```
-
-O "em risco" segue as regras de cada modelo: no de sepse, a estadia precisa estar na UTI até *h* + 6h; no de choque, *h* precisa cair no intervalo válido da sepse sem choque (seção 4.4).
-
-Detalhes da implementação (função `amostrar_conjunto_de_risco`, em `src/amostragem.py`):
-
-- **Sem reposição:** cada estadia é sorteada no máximo uma vez, para manter **uma linha por estadia**.
-- **Os positivos com menos candidatos são atendidos primeiro.** Os `t_pred` altos só têm estadias longas em risco, que são poucas. Se os positivos de `t_pred` baixo fossem atendidos antes, poderiam esgotá-las. Empates na ordem são desfeitos por sorteio, com a semente fixa.
-- **Se faltar candidato**, o positivo recebe os que houver. O notebook mostra quantos positivos receberam menos de 10 e a partir de qual `t_pred`.
-- **Rastreabilidade:** cada negativo guarda o `stay_id` do positivo para o qual foi sorteado (`stay_id_par`). Isso permite conferir o pareamento e, se for útil, fazer análises que respeitem os pares.
-- **Conferência numérica:** além do gráfico, o notebook mostra a distância **D** de Kolmogorov-Smirnov entre as duas distribuições (0 = iguais). Uma nova regra automática verifica que **cada negativo tem o `t_pred` do positivo ao qual foi pareado**.
-
-**O que muda na coorte:**
-
-- **Menos negativos.** São até 10 por positivo: 25.163 na sepse (de 60.294 candidatos) e 11.240 no choque (de 18.400 sepses sem choque com intervalo válido), na definição `physionet`. Os candidatos não sorteados saem.
-- **A proporção de positivos passa a ser definida pelo desenho**: perto de 1 para 10, ou seja, **~9%**. Ela **não é a prevalência real** do evento. Na avaliação, a AUPRC tem de ser comparada com essa proporção, que é a AUPRC de um modelo que chuta ao acaso. A sensibilidade e a especificidade não dependem dela; o valor preditivo positivo, sim.
-- **Por que 10:** é um valor comum em desenhos de caso-controle aninhado. Acima de 5 controles por caso, o ganho de precisão estatística é pequeno, e 10 ainda deixa candidatos suficientes para os `t_pred` mais altos. É um parâmetro do topo do notebook e pode ser testado.
-- **Negativos só entre estadias que nunca têm o evento.** No caso-controle aninhado clássico, uma estadia que terá o evento mais tarde também pode servir de controle antes dele. Aqui, os negativos continuam sendo só as estadias **sem** o evento, para manter uma linha por estadia e um rótulo único por estadia.
-
-**O resultado.** Com o novo sorteio, as distribuições do `t_pred` ficaram praticamente iguais nos dois modelos, nas duas definições da sepse:
-
-| | Mediana dos negativos | Mediana dos positivos | D de Kolmogorov-Smirnov |
-|---|---:|---:|---:|
-| Sepse, primeira execução (mimic-code) | 18,8h | 46,3h | — |
-| Sepse, conjunto de risco (mimic-code) | 45,0h | 46,3h | 0,021 |
-| **Sepse, conjunto de risco (`physionet`)** | **58,6h** | **59,7h** | **0,012** |
-| Choque, primeira execução (mimic-code) | 21,0h | 28,8h | — |
-| Choque, conjunto de risco (mimic-code) | 28,8h | 28,8h | 0,000 |
-| **Choque, conjunto de risco (`physionet`)** | **32,7h** | **32,7h** | **0,000** |
-
-Na sepse, a pequena diferença que sobra vem dos positivos com `t_pred` muito alto, que receberam menos de 10 negativos: 64 positivos, a partir de 124,3h, na `physionet` (seção 3.4).
-
-A opção (d), as janelas deslizantes, continua planejada como a segunda forma de montar os exemplos. Ela resolve o problema por construção **enquanto todas as horas entrarem**. Se os negativos forem subamostrados para aliviar o desbalanceamento, a subamostragem precisa ser uniforme ao longo da estadia, ou o mesmo viés volta.
-
-### 6.2. Vasopressor sem lactato alto em parte das sepses sem choque
-
-Na coorte final, **32,1%** dos negativos receberam vasopressor no período de busca sem lactato alto associado (28,8% na mimic-code). Como só metade das estadias tem lactato medido (documento 02, seção 5.1), parte delas pode ser **choque não detectado**: um negativo que deveria ser positivo.
-
-- Na análise principal, a definição **exige o lactato** (decisão 6).
-- Na **análise de sensibilidade**, as sepses sem choque com vasopressor podem ser (a) **excluídas** dos negativos, para ver se o desempenho muda, ou (b) **reclassificadas** com a definição "sepse + vasopressor", sem o lactato.
-
-**Quem são esses negativos.** Na definição `physionet`, medido com consultas agregadas em todas as 25.188 sepses:
-
-| Grupo | Estadias | % das sepses | Mortalidade hospitalar |
-|---|---:|---:|---:|
-| Choque (vasopressor + lactato > 2) | 5.956 | 23,6 | 46,1% |
-| Vasopressor, lactato > 2, mas a mais de 6h do vasopressor | 373 | 1,5 | 34,0% |
-| Vasopressor, lactato medido e sempre ≤ 2 | 3.891 | 15,4 | 21,9% |
-| Vasopressor, **nenhum lactato medido** | 1.505 | 6,0 | **15,1%** |
-| Sem vasopressor | 13.463 | 53,5 | 17,4% |
-
-- **O vasopressor com lactato medido e normal não é choque séptico** pelo Sepsis-3. O consenso separou esse grupo de propósito, porque ele tem mortalidade menor: 30,1% contra 42,3% com lactato > 2, ajustadas por risco [Shankar-Hari et al. 2016]. O rótulo 0 está **correto**.
-- **Só o grupo sem nenhum lactato medido tem rótulo incerto.** Mas a mortalidade dele (15,1%) é menor até que a de quem não recebeu vasopressor. Se houvesse muitos choques não detectados ali, ela ficaria perto dos 46%. O mais provável é vasopressor em dose baixa ou por pouco tempo, que não levou a equipe a pedir lactato.
-- Os 373 com lactato alto longe do vasopressor dependem da tolerância de 6h (decisão 11).
-
-**A decisão (decisão 6): a opção (a), restrita aos rótulos incertos.** A análise principal exige o lactato e mantém todos os negativos. Na análise de sensibilidade, **saem da coorte** as sepses sem choque que receberam vasopressor e **não tiveram nenhum lactato medido** no período de busca (coluna `vasopressor_sem_lactato_medido`). Elas não viram positivas, porque os dados não mostram choque; só deixam de contar como negativas. Os negativos com lactato medido e normal continuam, porque o rótulo deles está correto. Entre os candidatos a negativo com intervalo válido, eram **1.431 de 18.400 (7,8%)**. Na coorte sorteada, saem **830 dos 11.240 negativos (7,4%)**, e a coorte da sensibilidade fica com 11.534 estadias, com os mesmos 1.124 positivos (9,7%).
-
-- *O que testa:* se os rótulos incertos atrapalham o modelo. Pela mortalidade, a expectativa é de que o desempenho quase não mude, o que mostra que a exigência do lactato não contaminou os negativos.
-- *Como fazer:* um filtro na coorte já salva, `coorte[~coorte.vasopressor_sem_lactato_medido]`, mantendo a mesma divisão treino/teste.
-- *Por que não a (b):* a definição "sepse + vasopressor" muda o evento previsto para "vai precisar de vasopressor" e inclui os 3.891 com lactato normal, que o Sepsis-3 diz explicitamente que não são choque. Ela daria 1.598 positivos, com mortalidade de 41,3% (contra 56,2% na principal), e funcionaria quase como um segundo modelo.
-
-**O que a sensibilidade não resolve: o viés de medição.** Para ser positivo, alguém precisa ter **pedido** o lactato, e o médico pede quando já está preocupado. O modelo pode aprender a reconhecer a preocupação da equipe, e não a fisiologia do choque, se os atributos carregarem sinais do tipo "uma gasometria foi colhida na janela" (o lactato vem na mesma tabela `bg` do pH, da PaO₂ e do bicarbonato) ou "muitos exames foram pedidos". Isso se trata na escolha dos atributos do notebook 04: tratar com cuidado a gasometria e os indicadores de "foi medido" da `bg`, e conferir com o SHAP se o modelo depende deles.
-
-### 6.3. Quando a sepse passa a ser "conhecida"
-
-No modelo de choque, o `t_pred` pode ser igual ao t₀ da sepse: nos positivos, o mínimo das horas desde a sepse é 0,3h, e nos negativos, 0,0h. Mas o t₀ é o **primeiro** critério, quase sempre a coleta da cultura. Naquele momento, a equipe ainda não sabia que seria sepse: o antibiótico pode vir até 72h depois, e o SOFA ≥ 2 até 24h depois da suspeita.
-
-- *Consequência:* parte das predições é feita num momento em que o paciente **ainda não tinha** o diagnóstico de sepse, embora a pergunta do modelo seja sobre "pacientes com sepse".
-- *Opção:* uma versão mais rígida começaria a avaliação só quando **todos** os critérios da sepse já existem, ou seja, depois da cultura, do antibiótico **e** do SOFA ≥ 2.
-
-**O efeito**, medido na definição `physionet` da sepse (seção 6.5), com consultas agregadas:
-
-| Início da avaliação | Positivos do choque | Candidatos a negativo |
+| t₀ em relação à entrada na UTI | Estadias | % |
 |---|---:|---:|
-| **Desde o t₀ da sepse, o primeiro critério** | **1.124** | 18.400 |
-| Só com todos os critérios | 684 (−39%) | 16.982 |
+| Antes da entrada | 14.305 | 56,8 |
+| 0 a 6h | 7.493 | 29,7 |
+| 6 a 18h | 835 | 3,3 |
+| **18h ou mais (coorte)** | **2.555** | **10,1** |
 
-- Na mediana, os três critérios se completam **11,5h** depois do t₀ da sepse.
-- **61,7% dos choques** começam antes de os três critérios estarem presentes. O paciente fica hipotenso, colhe a cultura, mede o lactato e começa o vasopressor e o antibiótico nas mesmas horas: o choque costuma vir **junto com** o diagnóstico de sepse, não depois dele.
+- **O t₀ fica antes da UTI por causa da hemocultura.** Nas sepses com t₀ antes da entrada, a cultura foi colhida antes em 99,5% dos casos, o SOFA ≥ 2 em 1,6% e o antibiótico em nenhum, porque só contam as prescrições iniciadas na UTI. Na mediana, a cultura foi colhida **4,5h antes** da entrada.
+- **A maioria vem do pronto-socorro:** 68,6% das sepses com t₀ antes da entrada, contra 42,1% das da coorte (pela última unidade da internação antes da UTI, na tabela `transfers`). No grupo de 0 a 6h, um terço não tem registro de unidade anterior, o que sugere admissão direta na UTI.
+- **Metade chega com disfunção orgânica:** 54,1% das sepses com t₀ antes da entrada e 56,9% das de 0 a 6h já têm SOFA ≥ 2 na primeira hora de UTI, contra 40,5% da coorte. Esse número é provavelmente **subestimado**, porque os componentes do SOFA sem medição valem zero.
 
-**A decisão (decisão 10): a avaliação começa no t₀ da sepse, o primeiro critério.** Com o choque como modelo principal, a versão rígida deixaria só 684 positivos, cerca de 137 no teste. O texto precisa deixar claro que a população é de **pacientes com suspeita de infecção que depois se confirmaram como sepse**: a entrada na coorte depende de fatos posteriores ao `t_pred` (o antibiótico prescrito, o SOFA ≥ 2 e, na definição `physionet`, o antibiótico mantido por 72h). No hospital, o modelo seria aplicado a todos os pacientes com suspeita, e o desempenho medido aqui pode não valer integralmente para essa população maior.
+Isso não quer dizer que os pacientes chegam com a sepse completa: só **0,6%** têm os dois critérios antes da entrada. Mas, mesmo exigindo os dois critérios, **67,6%** das sepses estão completas antes da UTI ou nas primeiras 6h. Para esses pacientes, há pouco ou nenhum histórico dentro da UTI antes do evento, e prever o início da sepse não faz sentido. É o argumento para o foco no choque séptico (seção 1.1).
 
-A versão rígida fica como **análise de sensibilidade**, no parâmetro `INICIO_AVALIACAO = "todos_criterios"` do notebook 03, que salva a coorte em outro arquivo (`coorte_choque_physionet_todos_criterios_j12_h6.parquet`).
+### 5.3. Momento da predição, divisão e perfil
 
-### 6.4. Ajustes feitos durante a execução
-
-- **Negativos sem valor sorteável (notebook 02):** a primeira versão supunha que todo negativo comportava algum valor e parava com erro. Na primeira execução, 73 negativos estavam nessa situação: o menor `t_pred` dos positivos é **12,07h**, e não exatamente 12h, porque os horários são contínuos, e estadias sem sepse com duração entre 18h e 18,07h não comportavam nenhum valor. Com o novo sorteio, essas estadias simplesmente não estão em risco para nenhum positivo e entram entre as não sorteadas.
-- **Tabela de fluxo (notebook 02):** a tabela da seção 2 passou a mostrar as estadias **elegíveis**. A tabela de fluxo **final**, com os negativos sorteados, fica no fim da seção 5. É ela que vai para o texto.
-- **Conferência da divisão:** a regra que compara a proporção de positivos no treino e no teste usava `np.ptp` com `.agg()`, que não funciona nesta versão do pandas. Foi trocada por `max − min`, nos dois notebooks. O limite do notebook 02 passou de 0,5 para **1 ponto**, o mesmo do notebook 03, atribuindo a diferença à variação natural com ~9% de positivos. A causa real era outra (o item seguinte).
-- **A divisão não era estratificada:** no notebook 03, a conferência da proporção de positivos falhou (diferença acima de 1 ponto). A causa é um bug do `StratifiedGroupKFold` com `shuffle=True`: ele embaralha a tabela de contagens de classe sem embaralhar junto a identificação dos grupos, então equilibra os folds com contagens de um paciente e atribui outro. A divisão continuava **por paciente**, mas virava um sorteio comum, sem estratificação. Num teste com dados sintéticos do tamanho da coorte do choque, a diferença entre treino e teste chegou a 1,3 ponto com `shuffle=True` e ficou em 0,02 com a correção. Nos dois notebooks, a divisão passou a rodar sem `shuffle`, com os pacientes renumerados em ordem aleatória (pela `SEMENTE`) antes, o que mantém o sorteio reprodutível e a estratificação.
-- **Aviso do pandas:** as células que preenchiam as marcações com `fillna(False)` geravam um `FutureWarning` sobre conversão de tipos. Foram trocadas por `.eq(True)`, que dá o mesmo resultado sem o aviso.
-- **Dependência:** o `scipy`, usado no teste de Kolmogorov-Smirnov, foi acrescentado explicitamente ao `environment.yml`. Ele já estava instalado, como dependência do scikit-learn.
-
-### 6.5. A definição da sepse: estilo PhysioNet 2019 (decisão 3)
-
-**O problema.** Na `sepsis3` da mimic-code, qualquer antibiótico com qualquer cultura caracteriza suspeita de infecção. A cefazolina da profilaxia cirúrgica e os swabs de rastreamento de MRSA, procedimentos de rotina, entram como suspeita: **28,6%** das sepses, e a maioria na UTI cardiovascular (documento 03, ponderação S2). No modelo de choque, essas estadias estão nas duas classes na mesma proporção (25,3%), então não criam um atalho para o modelo, mas fazem a população "com sepse" incluir pós-operatórios sem infecção.
-
-**O que a literatura faz.** Não há um padrão único, mas os trabalhos que tratam a profilaxia não filtram pelo nome do antibiótico:
-
-| Trabalho | Como trata a profilaxia e o rastreamento |
-|---|---|
-| Seymour et al. 2016 (validação do Sepsis-3) e a `sepsis3` da mimic-code | Qualquer antibiótico e qualquer cultura, nas janelas de 72h e 24h |
-| PhysioNet/CinC Challenge 2019 [Reyna et al. 2020] | Só antibiótico **intravenoso**, administrado por **pelo menos 72h consecutivas**, e só **hemocultura** |
-| Rockenschaub et al. 2023 (MIMIC-IV, eICU, HiRID e AUMCdb) | Antibiótico contínuo por **≥ 3 dias** (ou até o óbito), "para excluir antibióticos profiláticos", com a regra do PhysioNet como referência |
-| CDC Adult Sepsis Event [Rhee et al. 2017] | Hemocultura e **pelo menos 4 dias** de antibiótico (menos, em caso de óbito) |
-| Johnson et al. 2018 (MIMIC-III) | Exclui os pacientes do serviço de cirurgia cardiotorácica |
-
-**A decisão: a definição no estilo do PhysioNet 2019 passa a ser a principal**, e a da mimic-code fica como análise de sensibilidade. A regra da duração elimina a profilaxia, que é curta, qualquer que seja o antibiótico, e mantém a cefazolina usada como tratamento, por exemplo de *S. aureus* sensível à meticilina. A regra da hemocultura elimina o rastreamento sem uma lista de amostras.
-
-**Como foi implementado** (`src/sepse.py`, função `criar_tabela_sepse`). A tabela de sepse é recriada pelo próprio projeto, no schema `tcc` do banco, seguindo a lógica da `sepsis3` da mimic-code passo a passo. Só muda o que conta como suspeita:
-
-| | `mimic` | `physionet` (principal) |
-|---|---|---|
-| Antibiótico | Qualquer via, menos tópica, ocular e otológica | Só intravenoso (`IV`, `PB`, `IV DRIP`, `IV BOLUS`, `IV INFUSION`) |
-| Duração do antibiótico | Não exigida | Um antibiótico IV ativo em cada um dos 3 dias a partir do início, ou em todos os dias até o óbito |
-| Cultura | Qualquer amostra | Só hemocultura (`BLOOD CULTURE` e `BLOOD CULTURE ( MYCO/F LYTIC BOTTLE)`) |
-| Janelas, SOFA ≥ 2, antibiótico iniciado na UTI | Iguais | Iguais |
-
-- A duração conta **qualquer antibiótico IV** do paciente, porque a troca de antibiótico é comum (por exemplo, de vancomicina com piperacilina-tazobactam para um antibiótico guiado pela cultura).
-- A exceção do óbito segue Rhee et al. e Rockenschaub et al. Sem ela, os pacientes mais graves, que morrem nos primeiros dias, sairiam da sepse.
-- **Conferência:** a versão `mimic` reproduz a `mimiciv_derived.sepsis3` **exatamente**: as mesmas 41.296 estadias, sem nenhuma diferença nos horários da suspeita, da cultura, do antibiótico e do SOFA.
-- Os notebooks 02 e 03 escolhem a definição no parâmetro `DEFINICAO_SEPSE`, e o nome do arquivo de saída inclui a definição.
-
-**O efeito**, medido com consultas agregadas antes da terceira execução dos notebooks e confirmado por ela (seções 3 e 4):
-
-| | `mimic` | `physionet` |
+| Momento da predição (horas desde a entrada) | Negativos | Positivos |
 |---|---:|---:|
-| Estadias com sepse | 41.296 (43,7%) | **25.188 (26,7%)** |
-| Mortalidade hospitalar das sepses | 18,1% | **25,0%** |
-| Suspeita por cefazolina ou rastreamento | 28,3% | **2,5%** |
-| Positivos do modelo de sepse (t₀ ≥ 18h de UTI) | 2.316 | 2.555 |
-| Estadias com choque | 9.662 (23,4% das sepses) | 5.956 (23,6%) |
-| Mortalidade hospitalar dos choques | 31,1% | **46,1%** |
-| Positivos do modelo de choque | 1.311 | **1.124** |
-| Positivos do choque na UTI cardiovascular | 234 | 109 |
+| Percentil 25 | 29,8 | 30,2 |
+| **Mediana** | **58,6** | **59,7** |
+| Percentil 75 | 111,7 | 114,7 |
+| Percentil 90 | 176,9 | 183,0 |
 
-- **A sepse fica mais grave e mais plausível.** A prevalência cai de 44% para 27% das estadias, e a mortalidade das sepses sobe para 25%. A mortalidade dos choques passa dos **40%** do consenso Sepsis-3 [Singer et al. 2016], o que dá validade clínica à definição.
-- **O pós-operatório cardíaco perde peso.** Os positivos do choque na UTI cardiovascular caem de 234 para 109. Os 2,5% de suspeita por cefazolina que sobram são cefazolina mantida por 72h ou mais, que é tratamento.
-- **O modelo de choque perde 187 positivos (−14%)**. É o custo da definição. O teste fica com cerca de 225 positivos.
-- **O modelo de sepse ganha positivos**, embora haja menos sepses. A suspeita passa a ser marcada pela hemocultura e pelo antibiótico IV mantido, que costumam vir depois das culturas de rotina da admissão, e o t₀ de parte das sepses fica mais tarde.
-- **516 estadias estão na `physionet` e não na `mimic`.** Não é erro: a lógica da mimic-code associa cada antibiótico a **uma** cultura, a primeira dentro da janela. Contando só hemoculturas, a cultura associada pode mudar, e com ela o momento da suspeita e a janela em que se procura o SOFA ≥ 2.
+- D de Kolmogorov-Smirnov de **0,012**. **2.491** dos 2.555 positivos receberam os 10 negativos; os 64 restantes, todos com `t_pred` a partir de 124,3h, receberam menos (7 nenhum).
 
-**Limitações:**
-- A duração vem das **prescrições**, não das administrações (`emar`), como na mimic-code. Rockenschaub et al. usaram administrações quando disponíveis.
-- Saber que o antibiótico durou 72h exige olhar 72h para frente. Isso vale para o **rótulo**, que é o gabarito, e nunca para os atributos.
-- A regra do PhysioNet também muda a janela do SOFA (24h antes a 12h depois) e exige um **aumento** de 2 pontos. Aqui foram mantidas as janelas e o SOFA absoluto da mimic-code (decisão 12), por três motivos: a única diferença entre as definições fica sendo a suspeita de infecção; as janelas de 48h e 24h são as do estudo de validação do Sepsis-3 [Seymour et al. 2016]; e o modelo de choque quase não muda. Medido com consultas agregadas, ele teria 1.124 positivos com a janela atual, 1.119 com a janela do PhysioNet e 1.062 com a janela e o aumento de 2 pontos (aproximado pela diferença para o SOFA de 24h antes). A janela muda mais o modelo de sepse (2.555, 3.585 e 2.910 positivos), porque mexe no t₀.
+| | Estadias | Pacientes | Positivos | % de positivos | % das estadias |
+|---|---:|---:|---:|---:|---:|
+| Treino | 22.174 | 19.103 | 2.044 | 9,22 | 80,0 |
+| Teste | 5.544 | 4.774 | 511 | 9,22 | 20,0 |
+
+| | Negativos | Positivos |
+|---|---:|---:|
+| Estadias | 25.163 | 2.555 |
+| Idade mediana | 67 | 66 |
+| % masculino | 55,7 | 59,1 |
+| Duração mediana da UTI | 3,3 dias | 13,8 dias |
+| Mortalidade hospitalar | 7,6% | **27,2%** |
+
+## 6. As duas coortes lado a lado
+
+| | Choque séptico (principal) | Sepse (complementar) |
+|---|---:|---:|
+| População | Estadias com sepse | Estadias de UTI |
+| Estadias com o evento | 5.956 | 25.188 |
+| Eventos aproveitados | 1.124 (18,9%) | 2.555 (10,1%) |
+| Coorte final | 12.364 | 27.718 |
+| % de positivos (pelo desenho) | 9,1 | 9,2 |
+| Positivos no treino / no teste | 899 / 225 | 2.044 / 511 |
+| D de Kolmogorov-Smirnov do `t_pred` | 0,000 | 0,012 |
+| `t_pred` mediano dos positivos | 32,7h | 59,7h |
+| Mortalidade dos positivos | 56,2% | 27,2% |
+| Arquivo | `coorte_choque_physionet_j12_h6.parquet` | `coorte_sepse_physionet_j12_h6.parquet` |
 
 ## 7. Arquivos gerados
 
-Os arquivos ficam em `data/02_interim/`, que está no `.gitignore`: **contêm dados de pacientes e não podem ir para o Git**. O nome segue o padrão `coorte_{modelo}_{definição}_j{janela}_h{horizonte}.parquet`, por exemplo `coorte_choque_physionet_j12_h6.parquet`. Os arquivos da segunda execução, sem a definição no nome (`coorte_sepse_j12_h6.parquet` e `coorte_choque_j12_h6.parquet`), são da definição `mimic`. Para refazer a análise de sensibilidade da decisão 3 com o código atual, basta rodar os notebooks com `DEFINICAO_SEPSE = "mimic"`, que gera `coorte_*_mimic_j12_h6.parquet`.
+Os arquivos ficam em `data/02_interim/`, que está no `.gitignore`: **contêm dados de pacientes e não podem ir para o Git**. O nome segue o padrão `coorte_{modelo}_{definição}_j{janela}_h{horizonte}.parquet`. As análises de sensibilidade geram arquivos próprios quando o notebook roda com outro parâmetro (por exemplo, `coorte_choque_mimic_j12_h6.parquet`).
 
-A tabela de sepse fica no próprio banco, no schema `tcc` (`tcc.sepsis3_physionet` e `tcc.sepsis3_mimic`), recriada pelos notebooks a cada execução.
+As tabelas de sepse ficam no próprio banco, no schema `tcc` (`tcc.sepsis3_physionet` e, se a sensibilidade for rodada, `tcc.sepsis3_mimic`), recriadas pelos notebooks a cada execução.
 
 | Coluna | Sepse | Choque | Significado |
 |---|:---:|:---:|---|
@@ -583,41 +452,21 @@ A tabela de sepse fica no próprio banco, no schema `tcc` (`tcc.sepsis3_physione
 | `t0_sepse`, `t0_sepse_h` | | ✓ | Início da sepse (todas as estadias) |
 | `t0_choque`, `t0_choque_h` | | ✓ | Início do choque (só nos positivos) |
 | `rotulo` | ✓ | ✓ | 1 = evento dentro do horizonte; 0 = sem evento |
-| `suspeita_cefazolina`, `suspeita_rastreamento` | ✓ | | Origem da suspeita de rotina |
-| `suspeita_rotina` | ✓ | ✓ | Suspeita por cefazolina ou cultura de rastreamento |
-| `vasopressor_sem_lactato_medido` | | ✓ | Negativo com vasopressor e nenhum lactato medido no período de busca: sai na sensibilidade da decisão 6 |
-| `stay_id_par` | ✓ | ✓ | Nos negativos, o `stay_id` do positivo para o qual a estadia foi sorteada (seção 6.1) |
+| `vasopressor_sem_lactato_medido` | | ✓ | Negativo com vasopressor e nenhum lactato medido: sai na sensibilidade da decisão 6 |
+| `stay_id_par` | ✓ | ✓ | Nos negativos, o `stay_id` do positivo para o qual a estadia foi sorteada |
 | `split` | ✓ | ✓ | `treino` ou `teste` |
 
-## 8. Quadro de decisões atualizado
+## 8. Próximas etapas
 
-As decisões do documento 03 (seção 4.5), com a situação depois desta etapa, e as novas:
+### 8.1. Pendências
 
-| # | Decisão | Situação |
-|---|---|---|
-| 1 | t₀ da sepse | **Aplicada:** o primeiro entre a suspeita e o SOFA ≥ 2 |
-| 2 | Sepses que começam antes ou no início da UTI | **Aplicada:** excluídas no modelo de sepse; o choque passa a ser o modelo principal |
-| 3 | Profilaxia e rastreamento | **Aplicada:** definição da sepse no estilo do PhysioNet 2019, com antibiótico IV mantido por 72h e hemocultura (seção 6.5). A `sepsis3` da mimic-code fica como análise de sensibilidade |
-| 4 | Negativos com suspeita sem disfunção | **Pendente:** avaliar à parte no teste do modelo de sepse |
-| 5 | Reposição volêmica | **Aplicada:** omitida; declarar a limitação |
-| 6 | Lactato no choque | **Aplicada:** a análise principal exige o lactato. Na sensibilidade, saem da coorte os negativos com vasopressor e **nenhum** lactato medido (`vasopressor_sem_lactato_medido`), cujo rótulo é incerto (seção 6.2) |
-| 7 | População do modelo de choque | **Aplicada:** só as sepses |
-| 8 | Escores de referência | **Pendente:** calcular o SOFA e o qSOFA no `t_pred` |
-| **9** | **Pareamento do momento da predição** | **Nova, aplicada e conferida:** amostragem pelo conjunto de risco, até 10 negativos por positivo (seção 6.1). D de Kolmogorov-Smirnov de 0,012 na sepse e 0,000 no choque (definição `physionet`) |
-| **10** | **Início da avaliação no choque** | **Nova, aplicada:** a partir do t₀ da sepse, o primeiro critério (1.124 positivos). Só com todos os critérios como sensibilidade (684 positivos), no parâmetro `INICIO_AVALIACAO` (seção 6.3) |
-| **12** | **Janela do SOFA na definição `physionet`** | **Nova, aplicada:** mantidas a janela de 48h antes a 24h depois e o SOFA ≥ 2 da mimic-code, em vez da janela de 24h/12h e do aumento de 2 pontos do PhysioNet (seção 6.5) |
-| **11** | **Parâmetros da definição do choque** | **Pendente** (ponderação C6): justificar a tolerância de 6h e o período de 24h antes a 72h depois; testar outros valores |
+- **Decisão 11:** justificar com a literatura a tolerância de 6h e o período de busca do choque, e escolher os valores a testar.
+- **Decisão 4:** confirmar se a avaliação à parte dos negativos com suspeita sem disfunção continua no escopo, já que o modelo de sepse é o complementar.
+- **Levar ao orientador:** a definição da sepse (decisão 3), o início da avaliação no choque (decisão 10, com a população "suspeita que se confirmou como sepse"), o pareamento (decisão 9, com a proporção de positivos definida pelo desenho) e o tamanho da coorte do choque (1.124 positivos, 225 no teste).
 
-## 9. Próximas etapas
+### 8.2. Notebook 04: atributos
 
-### 9.1. Antes dos atributos
-
-1. **Feito:** os dois notebooks rodaram com o novo sorteio, a divisão corrigida e a definição `physionet`. As distribuições do `t_pred` foram conferidas, os números bateram com os valores de referência da seção 6.5, e as seções 3 a 5 foram atualizadas.
-2. **Levar ao orientador** a definição da sepse adotada (decisão 3), o início da avaliação no choque (decisão 10, com a população "suspeita que se confirmou como sepse"), a decisão 11, o pareamento adotado (decisão 9, com a proporção de positivos definida pelo desenho), o tamanho da coorte do choque (1.124 positivos, 225 no teste) e os 830 negativos do choque com vasopressor e nenhum lactato medido (seção 6.2).
-
-### 9.2. Notebook 04: atributos
-
-Lê as coortes e calcula, para cada linha, os resumos da janela de observação (`t_pred − 12h` até `t_pred`), como na seção 4.10 do documento 02: número de medições, média, mínimo, máximo, último valor e tendência de cada variável. Por etapas, para revisar cada uma:
+Lê as coortes e calcula, para cada linha, os resumos da janela de observação (`t_pred − 12h` até `t_pred`), como na seção 4.10 do documento 02: número de medições, média, mínimo, máximo, último valor e tendência de cada variável. Por etapas:
 
 1. **sinais vitais** (`vitalsign`, `gcs`);
 2. **exames de laboratório** (`chemistry`, `complete_blood_count`, `bg`, `coagulation`, `enzyme`), com uma **defasagem** para o atraso do resultado ([documento 02](02_exploracao_das_tabelas.md), seção 6.5);
@@ -629,46 +478,42 @@ Uma conferência automática obrigatória: **nenhuma medição com horário ≥ 
 
 **Atributos proibidos**, por modelo:
 
-| Proibido | Sepse | Choque | Motivo |
+| Proibido | Choque | Sepse | Motivo |
 |---|:---:|:---:|---|
-| Óbito, tempo de UTI e de internação, alta | ✓ | ✓ | Só conhecidos no fim (vazamento 1) |
+| Óbito, tempo de UTI e de internação, alta | ✓ | ✓ | Só conhecidos no fim (vazamento 1 do documento 02) |
 | Códigos CID e Charlson da internação atual | ✓ | ✓ | Atribuídos na alta (vazamento 2) |
-| Antibióticos, culturas, `suspicion_of_infection`, colunas da `sepsis3` | ✓ | ✓ | Definem a sepse (vazamento 3) |
-| Vasopressores e lactato | | ✓ | Definem o choque (ponderação C5) |
+| Antibióticos, culturas, colunas da tabela de sepse | ✓ | ✓ | Definem a sepse (vazamento 3) |
+| Vasopressores e lactato | ✓ | | Definem o choque (documento 03, C5) |
 | `first_day_*`, `sapsii` | ✓ | ✓ | Resumem as primeiras 24h, que podem estar no futuro (vazamento 4) |
 
-No modelo de sepse, o lactato e os vasopressores **podem** entrar. No de choque, a PAM pode entrar: a hipotensão leva ao vasopressor, mas não é critério do rótulo.
+No modelo de choque, a PAM pode entrar: a hipotensão leva ao vasopressor, mas não é critério do rótulo. A gasometria merece cuidado, pelo viés de medição (seção 3.5).
 
-### 9.3. Notebook 05: modelos de referência
+### 8.3. Notebook 05: modelos de referência
 
 - Regressão Logística, Random Forest, XGBoost e LightGBM, primeiro com os **hiperparâmetros padrão**.
-- Validação cruzada **só no treino**, com `StratifiedGroupKFold` por paciente, **sem** `shuffle=True` (seção 6.4), ou com os pacientes renumerados em ordem aleatória, como na divisão treino/teste.
+- Validação cruzada **só no treino**, com `StratifiedGroupKFold` por paciente, sem `shuffle` (seção 2.3).
 - Regressão Logística dentro de um `Pipeline` com imputação, indicador de ausência e padronização, ajustado só no treino (vazamento 7).
 - Comparação com o **SOFA e o qSOFA no `t_pred`** (decisão 8).
 - Métrica principal: **AUPRC**; também AUROC, sensibilidade e especificidade, com intervalos de confiança por *bootstrap*.
-- Experimentos registrados no **MLflow**.
-- Avaliação no teste **uma vez só**, no fim.
+- Experimentos registrados no **MLflow**. Avaliação no teste **uma vez só**, no fim.
 
-### 9.4. Depois
+### 8.4. Depois
 
-- **Janelas deslizantes** hora a hora, com as mesmas funções de atributos.
-- **Análises de sensibilidade:** sepse pela definição da mimic-code (decisão 3); choque sem os negativos com vasopressor e nenhum lactato medido (decisão 6); outros horizontes (4h e 12h) e outros parâmetros do choque (decisão 11).
+- **Janelas deslizantes** hora a hora, com as mesmas funções de atributos, e os cuidados do [documento 02](02_exploracao_das_tabelas.md) (seção 4.11), inclusive com a subamostragem dos negativos.
+- **Análises de sensibilidade:** sepse pela definição da mimic-code (decisão 3); choque sem os negativos com vasopressor e nenhum lactato medido (decisão 6); avaliação só com todos os critérios da sepse (decisão 10); outros horizontes (4h e 12h) e outros parâmetros do choque (decisão 11).
 - **Interpretabilidade** com SHAP nos modelos de árvore.
 
-## 10. Resumo
+## 9. Resumo
 
-- **Duas coortes** foram montadas, com um exemplo por estadia, janela de 12h, horizonte de 6h e divisão 80/20 por paciente. Todas as regras do desenho foram conferidas automaticamente.
-- **Definição da sepse (decisão 3):** no estilo do PhysioNet 2019, com antibiótico IV mantido por 72h e hemocultura, o que tira a profilaxia cirúrgica e o rastreamento sem filtrar nomes. As sepses caem de 41.296 (mimic-code) para **25.188**, a suspeita de rotina de 28,6% para 2,5%, e a mortalidade dos choques sobe de 31,1% para 46,1%. A mimic-code fica como análise de sensibilidade.
-- **Sepse:** 2.555 positivos e 25.163 negativos (coorte de 27.718). Só **10,1%** das sepses entram, porque, em **57%** delas, o primeiro critério aparece antes da UTI e, em **30%**, nas primeiras 6h. O t₀ antes da UTI vem quase sempre de uma **hemocultura colhida no pronto-socorro**, e metade desses pacientes já tem SOFA ≥ 2 na primeira hora de UTI. Exigindo os dois critérios, 68% das sepses ainda estão completas nas primeiras 6h.
-- **O foco do projeto passa a ser o choque séptico** entre os pacientes com sepse, a piora que acontece dentro da UTI.
-- **Choque séptico:** 5.956 estadias com choque (23,6% das sepses). Na coorte, **1.124 positivos** e 11.240 negativos (12.364 estadias), com mortalidade de **56,2%** no choque, contra 19,2% nas sepses sem choque. O choque também costuma começar cedo: 57,3% nas primeiras 6h de UTI. A avaliação começa no t₀ da sepse (decisão 10).
-- **Pareamento:** na primeira execução, os negativos eram avaliados mais cedo na estadia que os positivos (medianas de 18,8h contra 46,3h na sepse). O sorteio foi refeito pela **amostragem pelo conjunto de risco**: até 10 negativos por positivo, em risco no mesmo `t_pred`. A proporção de positivos passa a ser definida pelo desenho (~9%). As distribuições ficaram praticamente iguais (D = 0,012 na sepse e 0,000 no choque). As horas desde o t₀ da sepse, não pareadas, ficaram próximas no choque (D = 0,069).
-- **Divisão treino/teste:** o `shuffle=True` do `StratifiedGroupKFold` desfazia a estratificação (bug do scikit-learn). Corrigida, a proporção de positivos ficou igual nos dois lados (9,22% na sepse; 9,09% e 9,10% no choque).
-- **Pontos de atenção:** 32,1% dos negativos do choque receberam vasopressor sem lactato alto, mas a maioria teve lactato medido; só os 830 (7,4%) sem nenhum lactato medido têm rótulo incerto e saem na sensibilidade da decisão 6 (seção 6.2). Com 225 positivos no teste, as métricas do choque vão ter intervalos de confiança largos.
+- **Duas coortes**, com um exemplo por estadia, janela de 12h, horizonte de 6h e divisão 80/20 por paciente, estratificada. Todas as regras do desenho foram conferidas automaticamente.
+- **Sepse no estilo do PhysioNet 2019** (decisão 3): antibiótico IV mantido por 72h e hemocultura, o que tira a profilaxia cirúrgica e o rastreamento. São 25.188 sepses, com mortalidade de 25,0%, e 5.956 choques, com 46,1%. A `sepsis3` da mimic-code fica como análise de sensibilidade.
+- **Choque séptico (modelo principal):** 1.124 positivos e 11.240 negativos (12.364 estadias), com mortalidade de **56,2%** no choque e 19,2% na sepse sem choque. A avaliação começa no t₀ da sepse (decisão 10).
+- **Sepse (modelo complementar):** 2.555 positivos e 25.163 negativos (27.718 estadias). Só 10,1% das sepses entram: na maioria, os critérios aparecem antes da UTI ou nas primeiras 6h.
+- **Negativos pelo conjunto de risco** (decisão 9): até 10 por positivo, no mesmo `t_pred`. As distribuições do `t_pred` ficaram iguais (D = 0,000 no choque e 0,012 na sepse), e a proporção de positivos (~9%) é definida pelo desenho.
+- **Pontos de atenção:** 830 negativos do choque (7,4%) têm rótulo incerto por falta de lactato e saem na sensibilidade da decisão 6; as horas desde a sepse, não pareadas, diferem um pouco entre as classes (D = 0,069); e, com 225 positivos no teste, as métricas do choque vão ter intervalos de confiança largos.
 
 ## Referências citadas
 - Johnson, A. E. W., Aboab, J., Raffa, J. D. et al. (2018). A comparative analysis of sepsis identification methods in an electronic database. *Critical Care Medicine*, 46(4):494–499.
-- Johnson, A. E. W., Stone, D. J., Celi, L. A., Pollard, T. J. (2018). The MIMIC Code Repository: enabling reproducibility in critical care research. *Journal of the American Medical Informatics Association*, 25(1):32–39.
 - Lubin, J. H., Gail, M. H. (1984). Biased selection of controls for case-control analyses of cohort studies. *Biometrics*, 40(1):63–75.
 - Reyna, M. A., Josef, C. S., Jeter, R. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.
 - Rhee, C., Dantes, R., Epstein, L. et al. (2017). Incidence and trends of sepsis in US hospitals using clinical vs claims data, 2009-2014. *JAMA*, 318(13):1241–1249.
@@ -676,3 +521,4 @@ No modelo de sepse, o lactato e os vasopressores **podem** entrar. No de choque,
 - Seymour, C. W., Liu, V. X., Iwashyna, T. J. et al. (2016). Assessment of clinical criteria for sepsis: for the Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*, 315(8):762–774.
 - Shankar-Hari, M. et al. (2016). Developing a new definition and assessing new clinical criteria for septic shock: for the Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*, 315(8):775–787.
 - Singer, M. et al. (2016). The third international consensus definitions for sepsis and septic shock (Sepsis-3). *JAMA*, 315(8):801–810.
+- Vincent, J.-L., Moreno, R., Takala, J. et al. (1996). The SOFA (Sepsis-related Organ Failure Assessment) score to describe organ dysfunction/failure. *Intensive Care Medicine*, 22(7):707–710.

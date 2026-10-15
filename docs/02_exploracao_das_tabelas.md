@@ -134,7 +134,7 @@ Usar o Charlson (ou qualquer código CID) da internação atual como atributo é
 | Início do antibiótico | 71 |
 | Alta da UTI | 168 |
 
-**Tempo zero.** Uma convenção comum é usar como t₀ o **primeiro** entre a suspeita de infecção e o SOFA ≥ 2, porque é quando os critérios de sepse começam a ser preenchidos. Aqui, **t₀ = 22h**.
+**Tempo zero.** O t₀ é o **primeiro** entre a suspeita de infecção e o SOFA ≥ 2, quando os critérios de sepse começam a ser preenchidos (decisão 1, [documento 04](04_coortes_e_rotulos.md), seção 3.1). Aqui, **t₀ = 22h**.
 
 **`sofa_time` não é o primeiro SOFA ≥ 2 da estadia.** O SOFA da Paciente A já era ≥ 2 desde a hora 10. A `sepsis3` só procura o SOFA ≥ 2 **dentro da janela de 48h antes a 24h depois da suspeita de infecção** (de 22h a 94h, neste caso), e a primeira hora com SOFA ≥ 2 nessa janela é 22h. A disfunção orgânica anterior fica fora da janela e não conta. Isso aconteceu também na estadia real do notebook. É uma consequência da definição, e precisa ser lembrada ao interpretar o t₀.
 
@@ -183,31 +183,7 @@ Nessas tabelas, a pergunta na janela é "**estava em uso?**" e "**qual a dose m�
 
 ### 4.8. O escore SOFA (grade horária)
 
-#### O que é
-O **SOFA** (*Sequential Organ Failure Assessment*, originalmente *Sepsis-related Organ Failure Assessment*) mede o **grau de disfunção dos órgãos** de um paciente grave. Foi criado em 1994 por um grupo da Sociedade Europeia de Medicina Intensiva e publicado por Vincent et al. (1996), para **descrever** a falência orgânica ao longo da internação na UTI, e não para prever a morte. Na prática, porém, um SOFA alto ou em piora está fortemente associado à mortalidade.
-
-Ele é central neste projeto porque, desde o **Sepsis-3** (2016), é o SOFA que define a sepse. Sepse é uma **disfunção orgânica** causada por infecção, e essa disfunção é operacionalizada como um **aumento de 2 ou mais pontos no SOFA**.
-
-#### Como é calculado
-O SOFA avalia **seis sistemas orgânicos**. Cada um recebe de **0** (função normal) a **4** (disfunção grave), e o escore total é a soma, de **0 a 24**:
-
-| Sistema | Parâmetro | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|---|
-| **Respiratório** | PaO₂/FiO₂ (mmHg) | < 400 | < 300 | < 200 com suporte ventilatório | < 100 com suporte ventilatório |
-| **Coagulação** | Plaquetas (×10³/µL) | < 150 | < 100 | < 50 | < 20 |
-| **Hepático** | Bilirrubina (mg/dL) | 1,2–1,9 | 2,0–5,9 | 6,0–11,9 | ≥ 12,0 |
-| **Cardiovascular** | PAM ou vasopressores (µg/kg/min) | PAM < 70 mmHg | Dopamina ≤ 5 ou dobutamina (qualquer dose) | Dopamina > 5, ou adrenalina ≤ 0,1, ou noradrenalina ≤ 0,1 | Dopamina > 15, ou adrenalina > 0,1, ou noradrenalina > 0,1 |
-| **Neurológico** | Escala de Coma de Glasgow | 13–14 | 10–12 | 6–9 | < 6 |
-| **Renal** | Creatinina (mg/dL) ou débito urinário | 1,2–1,9 | 2,0–3,4 | 3,5–4,9 ou < 500 mL/dia | ≥ 5,0 ou < 200 mL/dia |
-
-Dois detalhes da tabela:
-- **No respiratório,** as pontuações 3 e 4 exigem que o paciente esteja em **suporte ventilatório**. Um PaO₂/FiO₂ de 150 vale 3 pontos num paciente ventilado, mas só 2 num paciente sem suporte.
-- **No cardiovascular,** as doses de vasopressor precisam ter sido mantidas **por pelo menos 1 hora**. É o único sistema em que o **tratamento**, e não uma medida fisiológica, define a pontuação: o vasopressor é dado justamente porque a pressão não se sustenta sozinha.
-
-#### Como o Sepsis-3 usa o SOFA
-O critério é um **aumento agudo ≥ 2 pontos** em relação ao SOFA **basal**, ou seja, o de antes da infecção. Como o basal quase nunca é conhecido, o consenso recomenda **assumir basal zero**, a não ser que o paciente tenha disfunção prévia conhecida. Na prática, então, o critério vira "**SOFA ≥ 2**". A `sepsis3` da mimic-code faz exatamente isso (seção 4.3).
-
-O **qSOFA** (*quick SOFA*) é outra coisa: uma triagem rápida à beira do leito, sem exames, com três critérios (frequência respiratória ≥ 22, alteração mental e PAS ≤ 100 mmHg). Ele não define sepse; só sinaliza quem tem mais risco. No projeto, será calculado à parte e usado como referência para comparação.
+O **SOFA** mede o grau de disfunção de seis sistemas orgânicos e, desde o Sepsis-3, **define a sepse**: o critério é SOFA ≥ 2, com o basal assumido como zero. A definição, a pontuação de cada sistema e as variáveis estão no [documento 03](03_variaveis_alvo_e_escores.md) (seções 2.1 e 2.2); esta seção mostra como a mimic-code o calcula e como ele aparece na Paciente A.
 
 #### Como a mimic-code calcula o SOFA
 A tabela `sofa` tem **uma linha por hora da estadia** (`hr` = horas desde a entrada), montada sobre a grade da `icustay_hourly`. Para cada hora:
@@ -311,15 +287,9 @@ sem sepse:   entrada ─────────[ janela 12h ]ref ────�
                               momento de referência (escolhido)
 ```
 
-A escolha do momento de referência dos negativos é **a decisão mais delicada** dessa forma. Se for feita de um jeito diferente da dos positivos, o modelo aprende a diferença de posição na estadia, e não a sepse. Por exemplo, se a referência dos negativos for perto da alta, quando os pacientes já estão melhores, o modelo vai "prever a sepse" só por reconhecer quem está prestes a ter alta. As opções mais comuns:
+A escolha do momento de referência dos negativos é **a decisão mais delicada** dessa forma. Se for feita de um jeito diferente da dos positivos, o modelo aprende a diferença de posição na estadia, e não a sepse. Por exemplo, se a referência dos negativos for perto da alta, quando os pacientes já estão melhores, o modelo vai "prever a sepse" só por reconhecer quem está prestes a ter alta. A solução adotada, a amostragem pelo conjunto de risco, está no [documento 04](04_coortes_e_rotulos.md) (seção 3.3).
 
-- **pareamento pelo tempo de UTI:** sortear, para os negativos, momentos com a mesma distribuição de "horas desde a entrada" dos t₀ dos positivos. É a opção mais justa;
-- **momento aleatório** dentro da estadia, com semente fixa para ser reprodutível;
-- **momento fixo**, por exemplo 24h após a entrada. É simples, mas fica bem diferente dos positivos.
-
-> **Atualização ([documento 04](04_coortes_e_rotulos.md), seção 6.1):** o pareamento pelo tempo de UTI, feito como descrito acima (sortear para cada negativo um momento com a distribuição dos positivos), **não funcionou**. O momento sorteado precisa caber na estadia, e as estadias sem sepse são curtas, então os negativos ficaram concentrados no começo da estadia (mediana de 18,8h, contra 46,3h nos positivos). A solução adotada inverte o sorteio: para cada positivo, são sorteadas estadias sem o evento que **ainda estavam na UTI no mesmo momento**, e elas recebem o mesmo momento de predição (amostragem pelo conjunto de risco).
-
-Na coorte, com janela de 12h e horizonte de 6h, o t₀ precisa estar a pelo menos 18h da entrada na UTI. Isso dá **2.316 estadias positivas e 44.932 negativas** (4,9% de positivos). Os números consideram só os dados de dentro da UTI.
+Na exploração, com a `sepsis3` da mimic-code, janela de 12h e horizonte de 6h, o t₀ precisa estar a pelo menos 18h da entrada na UTI. Isso dá **2.316 estadias positivas e 44.932 candidatas a negativo** (4,9% de positivos). As coortes finais estão no documento 04.
 
 #### b) Janelas deslizantes, hora a hora
 
@@ -344,7 +314,7 @@ entrada                                                     t₀
 
 Essa forma **imita o uso real**: na UTI, o modelo reavaliaria cada paciente a cada hora e emitiria um alerta quando o risco passasse de um limiar. É o formato do *PhysioNet/Computing in Cardiology Challenge 2019*, dedicado à predição precoce de sepse. A mimic-code já oferece a grade de horas de cada estadia, na tabela `icustay_hourly`.
 
-Na coorte, com os mesmos parâmetros, são **2,27 milhões de janelas**, das quais **15.002 positivas (0,66%)**.
+Na exploração, com os mesmos parâmetros, são **2,27 milhões de janelas**, das quais **15.002 positivas (0,66%)**.
 
 #### Comparação
 
@@ -393,22 +363,7 @@ Numa amostra de ~2% das estadias, o intervalo mediano entre duas medições cons
 Uma janela de observação curta tem muitos sinais vitais e poucos ou nenhum exame. **Metade das estadias nunca tem lactato medido na UTI.** O tratamento de valores ausentes é inevitável, e o tamanho da janela precisa levar em conta o ritmo dos exames.
 
 ### 5.2. Quando a sepse começa
-Com o t₀ definido como o primeiro entre a suspeita de infecção e o SOFA ≥ 2:
-
-| t₀ em relação à entrada na UTI | Estadias | % |
-|---|---:|---:|
-| Antes da entrada | 23.133 | 56,0 |
-| 0 a 6h | 14.776 | 35,8 |
-| 6 a 24h | 1.371 | 3,3 |
-| 24 a 72h | 1.217 | 2,9 |
-| Mais de 72h | 799 | 1,9 |
-
-A maior parte das sepses começa **antes ou logo no início** da UTI: muitos pacientes já chegam infectados e graves. Só **~8%** das estadias com sepse têm mais de 6h de UTI antes do t₀, ou seja, histórico suficiente para uma janela de observação dentro da UTI.
-
-Essa é provavelmente a **decisão metodológica mais importante da próxima etapa**. As opções:
-- **excluir** as estadias com t₀ nas primeiras horas, e aceitar uma coorte de casos bem menor;
-- **usar dados de antes da UTI** (pronto-socorro, enfermaria), que a MIMIC-IV tem para exames, mas não para os sinais vitais de alta frequência;
-- **mudar a pergunta**: em vez de prever o início da sepse, prever a **piora** (por exemplo, a evolução para choque séptico) em quem já está com sepse.
+Com o t₀ definido como o primeiro entre a suspeita de infecção e o SOFA ≥ 2, a maior parte das sepses começa **antes ou logo no início** da UTI: muitos pacientes já chegam infectados e graves, sem histórico dentro da UTI antes do evento. A análise está no [documento 04](04_coortes_e_rotulos.md) (seção 5.2), e as opções, na ponderação S1 do [documento 03](03_variaveis_alvo_e_escores.md). Foi o que levou o projeto a ter o choque séptico como modelo principal.
 
 ## 6. Vazamentos de dados identificados
 
@@ -452,7 +407,7 @@ Com o `charttime`, uma creatinina colhida no fim da janela entraria no modelo an
 ### 6.6. Mesmo paciente no treino e no teste
 Estadias do mesmo paciente compartilham idade, comorbidades e condições crônicas (uma creatinina sempre alta na doença renal crônica, por exemplo). Se uma estadia fica no treino e a outra no teste, o modelo acerta por **reconhecer o paciente**, não os sinais de sepse. Com 48% das estadias vindo de pacientes com mais de uma estadia, o efeito não é pequeno. Com janelas deslizantes, piora: a janela das 10h e a das 11h compartilham 11 das 12 horas.
 
-A solução é dividir **por paciente**: todas as estadias e janelas de um `subject_id` vão para o mesmo lado. No scikit-learn, `GroupShuffleSplit` para a divisão treino/teste e `StratifiedGroupKFold` para a validação cruzada, que também mantém a proporção de casos de sepse. Uma validação ainda mais realista é **temporal**: treinar com os pacientes mais antigos e testar com os mais recentes, usando a coluna `anchor_year_group` da `patients`.
+A solução é dividir **por paciente**: todas as estadias e janelas de um `subject_id` vão para o mesmo lado. A divisão adotada está no [documento 04](04_coortes_e_rotulos.md) (seção 2.3). Uma validação ainda mais realista é **temporal**: treinar com os pacientes mais antigos e testar com os mais recentes, usando a coluna `anchor_year_group` da `patients`.
 
 ### 6.7. Pré-processamento com todos os dados
 Imputar valores ausentes com a média, padronizar atributos ou selecionar as "melhores" variáveis usando **todos** os dados deixa estatísticas do teste passarem para o treino. Tudo isso precisa ser ajustado **só no treino**, dentro de um `Pipeline` do scikit-learn, que aplica ao teste as transformações aprendidas no treino.
@@ -465,21 +420,14 @@ Na Paciente A, o SOFA já era ≥ 2 a partir da hora 10, dentro da janela de obs
 - As tabelas do projeto têm **cinco formas de lidar com o tempo**. Cada uma entra no modelo de um jeito: atributos fixos, resumos na janela, "em uso na janela" ou valor por hora.
 - Os sinais vitais chegam a cada ~1h; os exames, a cada várias horas, e metade das estadias não tem lactato. **Lacunas são a regra.**
 - A janela de observação vira **uma linha de tabela** por engenharia de atributos, e a tendência carrega a dinâmica temporal.
-- Os exemplos vão ser montados de **duas formas**: um por estadia (~47 mil linhas, 4,9% de positivos) e janelas deslizantes hora a hora (~2,27 milhões de linhas, 0,66% de positivos). A primeira é a mais simples e comparável com os escores clínicos; a segunda imita o monitoramento contínuo na UTI.
-- **56% das sepses começam antes da UTI** e 36% nas primeiras 6h. Só ~8% têm histórico dentro da UTI antes do evento.
+- Os exemplos vão ser montados de **duas formas**: um por estadia e janelas deslizantes hora a hora. A primeira é a mais simples e comparável com os escores clínicos; a segunda imita o monitoramento contínuo na UTI.
+- A maior parte das sepses começa **antes ou logo no início da UTI**, sem histórico dentro dela antes do evento.
 - Foram identificados **sete vazamentos de dados**, dos óbvios (óbito, tempo de UTI) aos sutis (Charlson pelos códigos da alta, atraso dos exames, mesmo paciente no treino e no teste).
 
-Próximas decisões, na etapa de pré-processamento e engenharia de atributos:
-1. definir o **t₀** e o tratamento das sepses que começam antes ou logo no início da UTI;
-2. definir o **choque séptico** (sepse + vasopressor + lactato > 2 mmol/L) e o seu t₀;
-3. montar os exemplos das **duas formas** (seção 4.11): **um por estadia**, definindo o momento de referência dos pacientes sem sepse, e **janelas deslizantes** hora a hora;
-4. definir o tratamento do Charlson e do atraso dos exames;
-5. construir a tabela de atributos para a coorte inteira, com a divisão treino/teste **por paciente**.
+As decisões que vieram depois (o t₀, a definição do choque, o momento dos negativos, a divisão treino/teste) estão no quadro de decisões do [documento 04](04_coortes_e_rotulos.md) (seção 3.1). O tratamento do Charlson e do atraso dos exames fica para o notebook de atributos.
 
 ## Referências citadas
-- Vincent, J.-L., Moreno, R., Takala, J. et al. (1996). The SOFA (Sepsis-related Organ Failure Assessment) score to describe organ dysfunction/failure. *Intensive Care Medicine*, 22(7):707–710.
-- Singer, M. et al. (2016). The third international consensus definitions for sepsis and septic shock (Sepsis-3). *JAMA*, 315(8):801–810.
 - Charlson, M. E., Pompei, P., Ales, K. L., MacKenzie, C. R. (1987). A new method of classifying prognostic comorbidity in longitudinal studies: development and validation. *Journal of Chronic Diseases*, 40(5):373–383.
 - Charlson, M., Szatrowski, T. P., Peterson, J., Gold, J. (1994). Validation of a combined comorbidity index. *Journal of Clinical Epidemiology*, 47(11):1245–1251.
 - Quan, H., Sundararajan, V., Halfon, P. et al. (2005). Coding algorithms for defining comorbidities in ICD-9-CM and ICD-10 administrative data. *Medical Care*, 43(11):1130–1139.
-- As demais estão no documento 01 e no relatório parcial.
+- As demais estão nos documentos 01 e 03 e no relatório parcial.

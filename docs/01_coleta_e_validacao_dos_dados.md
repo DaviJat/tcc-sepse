@@ -29,8 +29,8 @@ O projeto segue o pipeline padrão de um projeto de aprendizado de máquina:
 |---|---|---|
 | **1. Coleta e seleção da base** | Escolha da base, obtenção do acesso, download e carga em banco de dados | Concluída |
 | **2. Validação dos dados** | Conferir se a carga está íntegra e completa | Concluída |
-| **3. Pré-processamento** | Limpeza, padronização, definição clínica dos eventos, coorte | **Parcialmente adiantada** pela mimic-code |
-| **4. Engenharia de atributos** | Janelas temporais, agregações, variável alvo | Próxima etapa |
+| **3. Pré-processamento** | Limpeza, padronização, definição clínica dos eventos, coorte | Concluída: parte pela mimic-code (este documento), parte nos [documentos 02 a 04](04_coortes_e_rotulos.md) |
+| **4. Engenharia de atributos** | Janelas temporais, agregações | Próxima etapa |
 | **5. Treinamento** | Regressão Logística, Random Forest, XGBoost e LightGBM, rastreados no MLflow (ver [seção 2.1](#21-escolha-dos-algoritmos)) | A fazer |
 | **6. Avaliação** | Sensibilidade, especificidade, F1, AUROC, AUPRC; comparação com SOFA, qSOFA e SAPS-II | A fazer |
 
@@ -198,16 +198,7 @@ Resultado na base carregada: **41.296 estadias em UTI atendem Sepsis-3**, de 31.
 A contrapartida é que **as decisões da mimic-code passam a fazer parte da metodologia**. É preciso conhecer as hipóteses de cada conceito usado e citá-las no texto.
 
 ### 4.5. Como a mimic-code define Sepsis-3
-Pelo script `concepts_postgres/sepsis/sepsis3.sql`:
-
-- **Suspeita de infecção:** antibiótico combinado com coleta de cultura em uma janela próxima (tabela `suspicion_of_infection`).
-- **Disfunção orgânica:** SOFA (pior valor em 24h) **≥ 2** medido entre **48h antes e 24h depois** da suspeita de infecção.
-- **SOFA basal assumido como 0:** o script não tenta estimar disfunção prévia, então qualquer SOFA ≥ 2 conta. É a mesma simplificação do consenso para quando o basal é desconhecido, e explica a prevalência alta (~44%).
-- **Só dentro da UTI:** vários componentes do SOFA só são medidos na UTI, então a definição só identifica sepse **durante a estadia na UTI**.
-- **Uma linha por estadia:** fica o primeiro evento de suspeita de infecção associado a SOFA ≥ 2.
-- **Momento do evento:** `suspected_infection_time` e `sofa_time` são os candidatos naturais a "tempo zero" (t₀) para montar as janelas de predição (4, 6, 12h antes). Uma convenção comum é usar **o primeiro dos dois**, que é o momento em que os critérios de sepse começam a ser preenchidos. A escolha precisa ser justificada na metodologia.
-- **`sofa_time` não é o primeiro SOFA ≥ 2 da estadia:** é a primeira hora com SOFA ≥ 2 **dentro da janela** de 48h antes a 24h depois da suspeita de infecção. Se o SOFA já estava alto antes dessa janela, essa disfunção anterior não conta. O notebook `01_exploracao_das_tabelas` mostra um caso assim.
-- **A sepse costuma começar cedo:** com o t₀ como o primeiro dos dois horários, **56%** das estadias com sepse têm o t₀ antes da entrada na UTI e **36%** nas primeiras 6h. Só cerca de **8%** têm t₀ depois de 6h de UTI, com histórico suficiente para uma janela de observação dentro da UTI. Essa é uma das decisões mais importantes da próxima etapa: excluir esses casos, usar dados de antes da UTI ou tratá-los à parte.
+A tabela `sepsis3` cruza a **suspeita de infecção** (antibiótico e coleta de cultura próximos no tempo) com o **SOFA ≥ 2** entre 48h antes e 24h depois da suspeita, assumindo o SOFA basal como zero, e guarda uma linha por estadia de UTI. A construção, as colunas e as limitações estão no [documento 03](03_variaveis_alvo_e_escores.md) (seção 3). O projeto acabou usando uma variante mais restrita da suspeita de infecção, criada a partir da mesma lógica ([documento 04](04_coortes_e_rotulos.md), seção 3.2).
 
 ### 4.6. Tabelas úteis para o projeto
 
@@ -388,12 +379,11 @@ Pelo termo de uso da PhysioNet, **nenhum dado de paciente pode ir para o reposit
 ## 6. Observações sobre a base para as próximas etapas
 - **Só adultos:** a MIMIC-IV só inclui pacientes com 18 anos ou mais (`anchor_age` mínimo = 18), então o critério de idade da coorte já é atendido pela própria base. Ainda assim, vale aplicar o filtro explicitamente para deixar a metodologia clara.
 - **Várias estadias por paciente:** 94.458 estadias para 65.366 pacientes. Ao dividir treino e teste, separar **por paciente** (`subject_id`) para evitar vazamento de dados.
-- **Prevalência alta de sepse (~44%):** consequência da definição sensível da mimic-code (seção 4.5). Isso afeta o desbalanceamento das classes e deve ser discutido junto com a definição do alvo.
+- **Prevalência alta de sepse (~44%):** consequência da definição sensível da mimic-code (seção 4.5). Com a definição adotada no projeto, cai para 26,7% ([documento 04](04_coortes_e_rotulos.md), seção 3.2).
 - **Datas deslocadas:** dá para calcular intervalos dentro de um paciente, mas não para comparar datas entre pacientes nem inferir sazonalidade.
 
 ## 7. Próximas etapas
-- **Pré-processamento:** definir a coorte final e o "tempo zero" do evento de sepse; derivar a variável de choque séptico (sepse + vasopressor + lactato > 2 mmol/L); calcular o qSOFA.
-- **Engenharia de atributos:** montar as janelas temporais de predição (4, 6 e 12h antes do evento) e a variável alvo.
+O pré-processamento continua nos documentos [02](02_exploracao_das_tabelas.md) (exploração das tabelas e vazamentos de dados), [03](03_variaveis_alvo_e_escores.md) (escores e variáveis alvo) e [04](04_coortes_e_rotulos.md) (coortes, rótulos e o quadro de decisões).
 
 ## Referências citadas
 - Johnson, A. E. W., Stone, D. J., Celi, L. A., Pollard, T. J. (2018). The MIMIC Code Repository: enabling reproducibility in critical care research. *Journal of the American Medical Informatics Association*, 25(1):32–39.
@@ -404,6 +394,6 @@ Pelo termo de uso da PhysioNet, **nenhum dado de paciente pode ir para o reposit
 - Chen, T., Guestrin, C. (2016). XGBoost: a scalable tree boosting system. In *Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, p. 785–794.
 - Grinsztajn, L., Oyallon, E., Varoquaux, G. (2022). Why do tree-based models still outperform deep learning on typical tabular data? *Advances in Neural Information Processing Systems (NeurIPS) 35, Datasets and Benchmarks Track*.
 - Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q., Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems (NIPS) 30*, p. 3146–3154.
-- Reyna, M. A. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–218.
+- Reyna, M. A. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.
 - Shwartz-Ziv, R., Armon, A. (2022). Tabular data: deep learning is not all you need. *Information Fusion*, 81:84–90.
 - As demais (Singer et al. 2016, Rudd et al. 2020, da Silva et al. 2024, Hou et al. 2020) estão no relatório parcial.

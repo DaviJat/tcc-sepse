@@ -6,6 +6,8 @@
 > 2. a **tabela `sepsis3`** da mimic-code: de onde vem a definição, como é construída e o que mostra sobre a coorte;
 > 3. as **variáveis alvo** do projeto, **sepse** e **choque séptico**: como são definidas nos dados e quais ponderações precisam ser feitas.
 >
+> As **decisões** tomadas a partir dessas ponderações, com as referências, estão no quadro de decisões do [documento 04](04_coortes_e_rotulos.md) (seção 3.1). Os números deste documento são da `sepsis3` da mimic-code, a definição explorada aqui; os das coortes finais estão no documento 04.
+>
 > Todos os números são **agregados** da MIMIC-IV v3.1 carregada no projeto. Nenhum registro individual é mostrado.
 
 ## 1. Por que estes assuntos importam
@@ -97,7 +99,7 @@ As regras que transformam "suspeita de infecção" em dados, e o funcionamento d
 | Lactato > 2 mmol/L | Lactato da gasometria | `bg` (`lactate`) |
 | Reposição volêmica | Volume de cristaloides infundido | `inputevents` (não há conceito pronto) |
 
-**A mimic-code não tem uma tabela de choque séptico.** Ele precisa ser derivado, e a definição operacional adotada, com as suas ponderações, está na seção 4.3.
+**A mimic-code não tem uma tabela de choque séptico.** Ele precisa ser derivado. As ponderações estão na seção 4.3, e a definição operacional adotada, no [documento 04](04_coortes_e_rotulos.md) (seção 4.1).
 
 ### 2.4. qSOFA (*quick SOFA*)
 
@@ -326,7 +328,7 @@ A UTI cardiovascular, que recebe principalmente **cirurgia cardíaca**, aparece 
    | Cirúrgica (SICU) | 5.308 | 14,4% | 25,6% | 89,7% |
    | Clínica (MICU) | 11.362 | 0,9% | 11,3% | 95,7% |
 
-   Na coorte inteira, **28,6%** das estadias com Sepsis-3 têm a suspeita caracterizada por cefazolina ou por cultura de rastreamento; na UTI cardiovascular, é a maioria.
+   Na coorte inteira, **28,6%** das estadias com Sepsis-3 têm a suspeita caracterizada por cefazolina ou por cultura de rastreamento; na UTI cardiovascular, é a maioria. É o que motivou a definição de sepse adotada no projeto (decisão 3, documento 04, seção 3.2).
 3. **Só antibióticos iniciados na UTI.** Quem começou o antibiótico antes da UTI e não recebeu nova prescrição nela não aparece: é uma fonte de **falsos negativos**.
 4. **Só dentro da UTI, só o primeiro episódio.** Sepses na enfermaria que não levaram à UTI não aparecem, e uma segunda sepse na mesma estadia não é registrada.
 5. **O `sofa_time` depende da suspeita.** É a primeira hora com SOFA ≥ 2 **dentro da janela** ao redor da suspeita, não a primeira da estadia ([documento 02](02_exploracao_das_tabelas.md), seções 4.3 e 6.8).
@@ -342,34 +344,21 @@ O projeto tem **dois alvos**, em **modelos separados**:
 | | Alvo 1: sepse | Alvo 2: choque séptico |
 |---|---|---|
 | **Definição clínica** | Infecção + disfunção orgânica (SOFA ≥ 2) | Sepse + vasopressor para manter PAM ≥ 65 mmHg + lactato > 2 mmol/L, apesar de reposição volêmica adequada |
-| **Fonte nos dados** | Tabela `sepsis3` (pronta) | **Não existe pronta**: precisa ser derivada |
+| **Fonte nos dados** | Tabela de sepse do projeto, uma variante da `sepsis3` ([documento 04](04_coortes_e_rotulos.md), seção 3.2) | **Não existe pronta**: derivada no notebook 03 (documento 04, seção 4.1) |
 | **Tempo zero (t₀)** | O primeiro entre `suspected_infection_time` e `sofa_time` | O momento em que vasopressor e lactato > 2 estão presentes ao mesmo tempo |
-| **Estadias com o evento** | 41.296 (43,7% das estadias) | ~9.662 (23,4% das sepses; estimativa exploratória) |
-| **Mortalidade hospitalar** | 18,1% | 31,1% |
-| **Utilizáveis** (janela de 12h + horizonte de 6h dentro da UTI) | 2.316 | ~1.416 |
 
-Em ambos, o rótulo de cada exemplo é **binário**: **1** se o evento acontece **dentro do horizonte** (4, 6 ou 12 horas depois do momento da predição), **0** caso contrário. Os exemplos são montados das duas formas descritas no [documento 02](02_exploracao_das_tabelas.md), seção 4.11: **um por estadia** e **janelas deslizantes hora a hora**.
+Em ambos, o rótulo de cada exemplo é **binário**: **1** se o evento acontece **dentro do horizonte** depois do momento da predição, **0** caso contrário. As formas de montar os exemplos estão no [documento 02](02_exploracao_das_tabelas.md), seção 4.11.
 
 ### 4.2. Alvo 1: sepse
 
-#### Definição operacional
-- **Evento:** a estadia está na `sepsis3`.
-- **t₀:** o **primeiro** entre `suspected_infection_time` e `sofa_time`, que é quando os critérios de sepse começam a ser preenchidos. Na coorte, a suspeita vem primeiro em 80,6% das estadias.
-- **Positivos:** estadias da `sepsis3` com o t₀ **depois** de *janela + horizonte* horas de UTI, para que haja uma janela de observação completa dentro da UTI antes do evento.
-- **Negativos:** estadias que não estão na `sepsis3`.
-
 #### Por que o t₀ é o primeiro dos dois critérios
 
-Todas as estadias da `sepsis3` cumprem os dois critérios. O t₀ não decide **se** houve sepse, só **a partir de quando** ela é contada. Com o primeiro dos dois, a sepse é datada no primeiro sinal, quase sempre a coleta da cultura, antes de a confirmação existir. A escolha tem dois argumentos:
+Todas as estadias da `sepsis3` cumprem os dois critérios. O t₀ não decide **se** houve sepse, só **a partir de quando** ela é contada. Com o primeiro dos dois, a sepse é datada no primeiro sinal, quase sempre a coleta da cultura, antes de a confirmação existir. É a mesma convenção do PhysioNet/CinC Challenge 2019 [Reyna et al. 2020], e a escolha tem dois argumentos:
 
 - **É conservadora para a predição.** A janela de observação termina antes de qualquer um dos dois critérios aparecer. Com um t₀ mais tardio, a janela poderia conter o primeiro critério, e o modelo aprenderia a reconhecer uma sepse que já está começando, e não a antecipá-la.
 - **É clinicamente defensável.** O momento em que o médico pede a cultura é quando ele **passou a desconfiar** de infecção. Prever antes disso é o que um alerta precoce deveria fazer.
 
-O ponto fraco não é o t₀; é a **suspeita frouxa** que ele herda da mimic-code:
-
-- **qualquer** cultura vale, inclusive o swab de MRSA colhido por rotina na admissão (ponderação S2);
-- a cefazolina da profilaxia cirúrgica vale como antibiótico (ponderação S2);
-- o SOFA basal é assumido como zero (ponderação S3).
+O ponto fraco não é o t₀; é a **suspeita frouxa** que ele herda da mimic-code (ponderações S2 e S3).
 
 **Quanto a escolha custa.** As outras definições dariam mais positivos, mas a conclusão de que a maioria das sepses se define logo no começo da UTI vale em todas (consulta na seção 6):
 
@@ -384,34 +373,22 @@ O ponto fraco não é o t₀; é a **suspeita frouxa** que ele herda da mimic-co
 - Mesmo na definição mais tardia, **72,4%** das sepses estão completas antes da UTI ou nas primeiras 6h. Exigindo também o antibiótico já prescrito, são 50,3%.
 - **"Antes da UTI" depende de onde cada critério é registrado.** A cultura vem da `microbiologyevents`, que cobre o hospital todo; o antibiótico só conta se foi prescrito na UTI; o SOFA usa sobretudo dados da UTI. Por isso o t₀ antes da entrada é quase sempre a cultura, e só **0,6%** das sepses têm os dois critérios antes da entrada.
 
-#### Quantos positivos sobram
-
-Com janela de observação de 12h, o t₀ precisa estar a pelo menos *12h + horizonte* da entrada na UTI:
-
-| Horizonte | t₀ mínimo | Estadias positivas (um exemplo por estadia) |
-|---:|---:|---:|
-| 4 h | 16 h | 2.422 |
-| 6 h | 18 h | 2.316 |
-| 12 h | 24 h | 2.016 |
-
-São **só ~5% das 41.296 sepses**. O motivo é a ponderação S1, a seguir.
-
 #### Ponderações
 
-**S1. A sepse costuma começar antes ou logo no início da UTI.** Em **56,0%** das estadias com sepse, o t₀ (o **primeiro** critério) é **antes** da entrada na UTI; em **35,8%**, nas primeiras 6h. Isso acontece porque a suspeita costuma ser marcada por uma cultura colhida no pronto-socorro ou na enfermaria. Exigindo os dois critérios, a proporção nas primeiras 6h cai de 92% para 72%, mas continua sendo a maioria (veja "Quanto a escolha custa", acima). Para esses casos, não há histórico **dentro da UTI** antes do evento.
+**S1. A sepse costuma começar antes ou logo no início da UTI.** Em **56,0%** das estadias com sepse, o t₀ (o **primeiro** critério) é **antes** da entrada na UTI; em **35,8%**, nas primeiras 6h. Isso acontece porque a suspeita costuma ser marcada por uma cultura colhida no pronto-socorro ou na enfermaria. Exigindo os dois critérios, a proporção nas primeiras 6h cai de 92% para 72%, mas continua sendo a maioria. Para esses casos, não há histórico **dentro da UTI** antes do evento.
 - *Opções:* (a) **excluir** esses casos e aceitar uma coorte de positivos bem menor; (b) **usar dados de antes da UTI**, que a MIMIC-IV tem para exames, mas não para sinais vitais de alta frequência; (c) **mudar a pergunta** para quem já está na UTI, por exemplo prever o **choque séptico** em pacientes com sepse (seção 4.3).
-- *Impacto:* é a decisão que mais muda o tamanho da coorte e o tipo de paciente estudado. Na opção (a), a coorte passa a representar sepses que surgem **durante** a UTI, um grupo diferente (em geral infecções adquiridas na própria UTI).
+- *Resolvida pela decisão 2:* (a) no modelo de sepse e (c) como modelo principal.
 
-**S2. Profilaxia cirúrgica e culturas de rastreamento.** **28,6%** das sepses são caracterizadas por cefazolina ou por cultura de rastreamento, e na UTI cardiovascular isso é a maioria (seção 3.5). Parte relevante dos positivos provavelmente **não é sepse**.
+**S2. Profilaxia cirúrgica e culturas de rastreamento.** **28,6%** das sepses são caracterizadas por cefazolina ou por cultura de rastreamento, e na UTI cardiovascular isso é a maioria (seção 3.5). Parte relevante dos positivos provavelmente **não é sepse**, e rótulos errados ensinam o modelo a reconhecer **pós-operatório**, e não sepse.
 - *Opções:* (a) **recalcular a suspeita** sem a cefazolina e sem as culturas de rastreamento; (b) **excluir ou analisar à parte** o pós-operatório (por exemplo, a UTI cardiovascular); (c) manter a definição original e fazer uma **análise de sensibilidade** com a mais restrita.
-- *Impacto:* rótulos errados ensinam o modelo a reconhecer **pós-operatório**, e não sepse.
-- *Decisão:* uma variante da opção (a). A suspeita foi recalculada no estilo do PhysioNet 2019, exigindo antibiótico intravenoso mantido por 72h e hemocultura, em vez de filtrar a cefazolina e o rastreamento pelo nome. A definição original fica como análise de sensibilidade ([documento 04](04_coortes_e_rotulos.md), seção 6.5).
+- *Resolvida pela decisão 3:* uma variante de (a), no estilo do PhysioNet 2019, que exige antibiótico intravenoso mantido por 72h e hemocultura em vez de filtrar nomes; a definição original fica como sensibilidade.
 
 **S3. Uma definição sensível.** SOFA basal zero, limiar de 2 pontos e qualquer antibiótico com qualquer cultura. A prevalência de 44% e a mortalidade de 18,1% (contra 30% a 40% na literatura) mostram que muitos casos são leves.
 - *Opções:* manter o critério do consenso (a escolha mais defensável) e **discutir a limitação**; opcionalmente, analisar um subgrupo mais grave (por exemplo, SOFA ≥ 3 ou dois sistemas).
+- A decisão 3 reduz o problema: com a suspeita mais restrita, a prevalência cai para 26,7% e a mortalidade sobe para 25,0%. O SOFA basal zero continua como limitação.
 
 **S4. Os negativos não são homogêneos.** As estadias fora da `sepsis3` incluem **12.001** com suspeita de infecção, mas SOFA < 2, e **41.161** sem nenhuma suspeita na UTI.
-- *Opções:* tratar todos como negativos (o padrão), ou **avaliar à parte** o grupo com suspeita sem disfunção, que é o mais difícil de separar dos positivos, e onde o modelo mostra se realmente reconhece a disfunção orgânica.
+- *Opções:* tratar todos como negativos (o padrão), ou **avaliar à parte** o grupo com suspeita sem disfunção, que é o mais difícil de separar dos positivos (decisão 4, pendente).
 
 **S5. Só o primeiro episódio e só antibióticos iniciados na UTI.** Sepses posteriores na mesma estadia não são registradas; quem não recebeu nova prescrição na UTI não é identificado.
 - *Consequência:* alguns negativos são, na verdade, sepses não detectadas (falsos negativos no rótulo). Nas janelas deslizantes, a estadia **para de gerar exemplos no primeiro t₀**, então os episódios seguintes não entram de qualquer forma.
@@ -419,86 +396,41 @@ São **só ~5% das 41.296 sepses**. O motivo é a ponderação S1, a seguir.
 **S6. O t₀ depende de como o SOFA e a suspeita são medidos.** O `sofa_time` só considera a janela ao redor da suspeita, e componentes do SOFA sem exame valem zero. O t₀ pode ficar **atrasado** em relação ao início real da disfunção.
 - *Consequência:* parte da "predição antecipada" pode ser, na prática, o reconhecimento de uma disfunção que já existia. Isso precisa ser discutido ao interpretar a antecedência dos alertas.
 
-**S7. O que não pode virar atributo.** Tudo o que **define** a sepse: antibióticos, culturas, a `suspicion_of_infection` e as colunas da própria `sepsis3` ([documento 02](02_exploracao_das_tabelas.md), seção 6.3). O SOFA **dentro da janela de observação** pode ser usado, porque é passado.
+**S7. O que não pode virar atributo.** Tudo o que **define** a sepse: antibióticos, culturas, a `suspicion_of_infection` e as colunas da própria tabela de sepse ([documento 02](02_exploracao_das_tabelas.md), seção 6.3). O SOFA **dentro da janela de observação** pode ser usado, porque é passado.
 
 ### 4.3. Alvo 2: choque séptico
 
-#### Definição clínica
-Sepse + **vasopressor** para manter a PAM ≥ 65 mmHg + **lactato > 2 mmol/L**, apesar de **reposição volêmica adequada**, presentes ao mesmo tempo (seção 2.3).
-
-#### Operacionalização proposta (exploratória)
-A mimic-code não tem tabela de choque séptico. Uma primeira versão, usada para estimar o tamanho da coorte:
-- **sepse:** a estadia está na `sepsis3`;
-- **vasopressor:** algum período na `norepinephrine_equivalent_dose`;
-- **lactato > 2 mmol/L:** uma medição na `bg`;
-- **simultaneidade:** o lactato > 2 e um período de vasopressor com **até 6h** de diferença, entre **24h antes e 72h depois** do t₀ da sepse, dentro da UTI;
-- **t₀ do choque:** o **mais tardio** entre a medição do lactato e o início do vasopressor, ou seja, o momento em que os dois critérios passam a estar presentes.
-
-A reposição volêmica **não** foi operacionalizada (ponderação C1).
-
-#### O que a estimativa mostra
-
-| | Estadias | Mortalidade hospitalar |
-|---|---:|---:|
-| Sem sepse | 53.162 | 7,3% |
-| Sepse sem choque | 31.634 | 14,1% |
-| **Choque séptico** | **9.662** | **31,1%** |
-
-- O choque aparece em **23,4%** das sepses (10,2% de todas as estadias).
-- A mortalidade é mais que o dobro da sepse sem choque, o que dá **validade** à definição, mas ainda abaixo dos > 40% relatados no consenso.
-- O t₀ do choque vem, na mediana, **6,3h depois** do t₀ da sepse; mas **65,6%** dos choques começam nas primeiras 6h de UTI.
-- Com janela de 12h, sobram **1.538** (horizonte de 4h), **1.416** (6h) e **1.090** (12h) estadias positivas.
-- **36,2%** dos choques são da **UTI cardiovascular** (ponderação C2).
+Na estimativa inicial, com a `sepsis3` da mimic-code, sepse + vasopressor + lactato > 2 com até 6h de diferença aparecia em **9.662 estadias (23,4% das sepses)**, com mortalidade de **31,1%**, contra 14,1% na sepse sem choque e 7,3% sem sepse. **65,6%** dos choques começavam nas primeiras 6h de UTI, e **36,2%** vinham da UTI cardiovascular. A definição operacional adotada e os números da coorte final estão no [documento 04](04_coortes_e_rotulos.md) (seção 4).
 
 #### Ponderações
 
 **C1. A reposição volêmica não é verificada.** O critério "apesar de reposição volêmica adequada" é difícil de operacionalizar: não há um volume universal (as diretrizes citam 30 mL/kg de cristaloide nas primeiras horas), e a MIMIC só registra os fluidos dados na UTI (`inputevents`), não os do pronto-socorro.
-- *Opções:* (a) omitir o critério, como a maioria dos estudos retrospectivos, e **declarar a limitação**; (b) exigir um volume mínimo de fluidos na `inputevents` antes do vasopressor, sabendo que isso perde os pacientes ressuscitados antes da UTI.
+- *Opções:* (a) omitir o critério e **declarar a limitação**; (b) exigir um volume mínimo de fluidos na `inputevents` antes do vasopressor, sabendo que isso perde os pacientes ressuscitados antes da UTI.
+- *Resolvida pela decisão 5:* (a).
 
-**C2. Vasopressor e lactato alto por outras causas.** No pós-operatório de cirurgia cardíaca, a **vasoplegia** (perda do tônus vascular depois da circulação extracorpórea) exige vasopressor, e o lactato costuma subir pela própria cirurgia. Somado à falsa suspeita de infecção (S2), isso cria "choques sépticos" sem infecção: **36,2%** dos choques estimados vêm da UTI cardiovascular.
-- *Opções:* as mesmas de S2. A decisão deve ser **coerente** entre os dois alvos.
+**C2. Vasopressor e lactato alto por outras causas.** No pós-operatório de cirurgia cardíaca, a **vasoplegia** (perda do tônus vascular depois da circulação extracorpórea) exige vasopressor, e o lactato costuma subir pela própria cirurgia. Somado à falsa suspeita de infecção (S2), isso cria "choques sépticos" sem infecção.
+- *Tratada junto com S2 pela decisão 3:* com a suspeita mais restrita, os positivos do choque na UTI cardiovascular caem de 234 para 109.
 
 **C3. O lactato é esparso.** Só **51,6%** das estadias têm alguma medição de lactato na UTI, e o intervalo mediano entre medições é de ~5h. Sem lactato, não há como atender o critério.
-- *Consequência:* há **choques não detectados** entre os negativos, e o t₀ do choque fica preso ao horário em que o lactato foi pedido. Uma alternativa, usada em alguns estudos, é uma definição **sem lactato** (sepse + vasopressor), a ser testada como análise de sensibilidade.
+- *Consequência:* pode haver **choques não detectados** entre os negativos, e o t₀ do choque fica preso ao horário em que o lactato foi pedido.
+- *Resolvida pela decisão 6:* o lactato é exigido, e os negativos com vasopressor e nenhum lactato medido saem numa análise de sensibilidade.
 
 **C4. A população do modelo.** Há duas perguntas possíveis:
 - (a) **entre todos os pacientes de UTI:** "este paciente vai entrar em choque séptico?". Os negativos incluem quem nem tem sepse;
 - (b) **entre os pacientes com sepse:** "este paciente com sepse vai evoluir para choque?". Os negativos são as **sepses sem choque**.
-- *Recomendação inicial:* **(b)**. É a pergunta clinicamente mais útil (a piora de quem já está em tratamento), conversa com a "evolução combinada de sepse e choque séptico" do relatório parcial e contorna parte do problema S1: o modelo começa a avaliar o paciente **a partir do t₀ da sepse**, já dentro da UTI.
+- *Resolvida pela decisão 7:* **(b)**. É a pergunta clinicamente mais útil (a piora de quem já está em tratamento), conversa com a "evolução combinada de sepse e choque séptico" do relatório parcial e contorna parte do problema S1: o modelo começa a avaliar o paciente **a partir do t₀ da sepse**, já dentro da UTI.
 
-**C5. O que não pode virar atributo.** No modelo de choque, **vasopressores e lactato fazem parte da definição** e não podem entrar como atributos, ao contrário do modelo de sepse, em que o lactato é um bom preditor. A PAM pode ser usada: a hipotensão é o que leva ao vasopressor, mas não é critério do rótulo. Os cuidados de vazamento precisam ser pensados **por modelo**.
+**C5. O que não pode virar atributo.** No modelo de choque, **vasopressores e lactato fazem parte da definição** e não podem entrar como atributos, ao contrário do modelo de sepse, em que o lactato é um bom preditor. A PAM pode ser usada: a hipotensão é o que leva ao vasopressor, mas não é critério do rótulo.
 
-**C6. Parâmetros a justificar.** A tolerância de 6h entre lactato e vasopressor e a janela de 24h antes a 72h depois do t₀ da sepse são escolhas exploratórias. A versão final deve **justificar** esses valores (idealmente com base na literatura) e testar se os resultados mudam com valores diferentes.
-
-### 4.4. O rótulo nas duas formas de montar os exemplos
-
-| | Um exemplo por estadia | Janelas deslizantes |
-|---|---|---|
-| **Positivo** | Estadia com o evento; janela terminando um horizonte antes do t₀ | Janela cujo momento da predição está a até um horizonte antes do t₀ |
-| **Negativo** | Estadia sem o evento; janela num momento de referência escolhido | Todas as outras janelas |
-| **Depois do evento** | — | A estadia para de gerar janelas |
-| **Sepse** | ~2,3 mil positivos e ~45 mil negativos (horizonte de 6h) | ~15 mil janelas positivas em ~2,27 milhões |
-| **Choque (entre as sepses)** | ~1,4 mil positivos; negativos = sepses sem choque | As janelas começam no t₀ da sepse |
-
-### 4.5. Quadro de decisões
-
-| # | Decisão | Opções | Recomendação inicial |
-|---|---|---|---|
-| 1 | t₀ da sepse | Suspeita; `sofa_time`; o primeiro dos dois | **O primeiro dos dois** |
-| 2 | Sepses que começam antes ou no início da UTI (S1) | Excluir; usar dados pré-UTI; mudar a pergunta | Excluir no modelo de sepse e **priorizar o modelo de choque entre as sepses**, que não depende disso |
-| 3 | Profilaxia e rastreamento (S2, C2) | Recalcular a suspeita sem eles; excluir o pós-operatório; análise de sensibilidade | **Recalcular a suspeita** sem cefazolina e sem culturas de rastreamento, com a definição original como análise de sensibilidade. **Adotada** no estilo do PhysioNet 2019: antibiótico IV por 72h e hemocultura (documento 04, seção 6.5) |
-| 4 | Negativos com suspeita sem disfunção (S4) | Juntos com os demais; avaliar à parte | Juntos no treino; **avaliar à parte** no teste |
-| 5 | Reposição volêmica (C1) | Omitir; exigir volume mínimo | **Omitir** e declarar a limitação |
-| 6 | Lactato no choque (C3) | Exigir; análise sem lactato | **Exigir**, com a versão sem lactato como sensibilidade |
-| 7 | População do modelo de choque (C4) | Toda a UTI; só as sepses | **Só as sepses** |
-| 8 | Escores de referência (seção 2.9) | Primeiras 24h; no momento da predição | **No momento da predição** (SOFA, qSOFA); SAPS-II só para predições depois de 24h, ou recalculado na janela |
+**C6. Parâmetros a justificar.** A tolerância de 6h entre lactato e vasopressor e a janela de 24h antes a 72h depois do t₀ da sepse são escolhas exploratórias. A versão final deve **justificar** esses valores (idealmente com base na literatura) e testar se os resultados mudam com valores diferentes (decisão 11, pendente).
 
 ## 5. Resumo
 
 - **Escores clínicos:** o **SOFA** mede a disfunção de seis órgãos e define a sepse; o **qSOFA** é uma triagem sem exames, e precisa ser calculado; o **SIRS** é a definição antiga e pouco específica (78,5% das estadias sem sepse têm SIRS ≥ 2); o **SAPS-II** mede a gravidade geral pelas primeiras 24h. Para comparar com os modelos, os escores precisam ser avaliados **no momento da predição**.
 - **A `sepsis3`** cruza a suspeita de infecção (antibiótico + cultura) com o SOFA ≥ 2 entre 48h antes e 24h depois da suspeita. São **41.296 estadias (43,7%)**, com mortalidade de 18,1%.
-- **Alvo 1, sepse:** t₀ é o primeiro entre a suspeita e o SOFA ≥ 2. Em **92%** das estadias, esse primeiro critério aparece antes da UTI ou nas primeiras 6h (72% com os dois critérios), e só ~2,3 mil têm histórico suficiente para uma janela de 12h + 6h. **28,6%** das sepses vêm de profilaxia cirúrgica ou de culturas de rastreamento.
-- **Alvo 2, choque séptico:** não existe pronto. A estimativa exploratória (sepse + vasopressor + lactato > 2) encontra **~9,7 mil estadias**, com mortalidade de 31,1%. A recomendação é prever o choque **entre os pacientes com sepse**, com vasopressores e lactato fora dos atributos.
+- **Alvo 1, sepse:** t₀ é o primeiro entre a suspeita e o SOFA ≥ 2. Em **92%** das estadias, esse primeiro critério aparece antes da UTI ou nas primeiras 6h (72% com os dois critérios). **28,6%** das sepses vêm de profilaxia cirúrgica ou de culturas de rastreamento, o que levou à definição de sepse adotada no projeto (decisão 3).
+- **Alvo 2, choque séptico:** não existe pronto. Na estimativa inicial (sepse + vasopressor + lactato > 2), são **~9,7 mil estadias**, com mortalidade de 31,1%. O choque é previsto **entre os pacientes com sepse**, com vasopressores e lactato fora dos atributos (decisões 6 e 7).
+- As decisões tomadas a partir das ponderações S1 a S7 e C1 a C6 estão no quadro de decisões do [documento 04](04_coortes_e_rotulos.md) (seção 3.1).
 
 ## 6. Consultas úteis
 
@@ -533,30 +465,6 @@ JOIN mimiciv_derived.suspicion_of_infection soi
  AND soi.antibiotic_time = s.antibiotic_time
  AND soi.suspected_infection_time = s.suspected_infection_time
 ORDER BY s.stay_id, soi.positive_culture DESC;
-
--- Estimativa exploratória do choque séptico: sepse + vasopressor + lactato > 2 com até 6h de diferença
-WITH s AS (
-    SELECT s.stay_id, i.subject_id, i.intime, i.outtime,
-           LEAST(s.suspected_infection_time, s.sofa_time) AS t0
-    FROM mimiciv_derived.sepsis3 s JOIN mimiciv_icu.icustays i USING (stay_id)
-), lactato AS (
-    SELECT s.stay_id, b.charttime
-    FROM s JOIN mimiciv_derived.bg b
-      ON b.subject_id = s.subject_id AND b.lactate > 2
-     AND b.charttime BETWEEN GREATEST(s.intime, s.t0 - INTERVAL '24 hours')
-                         AND LEAST(s.outtime, s.t0 + INTERVAL '72 hours')
-), candidatos AS (
-    SELECT l.stay_id, l.charttime, min(n.starttime) AS inicio_vasopressor
-    FROM lactato l
-    JOIN mimiciv_derived.norepinephrine_equivalent_dose n
-      ON n.stay_id = l.stay_id
-     AND n.starttime <= l.charttime + INTERVAL '6 hours'
-     AND n.endtime >= l.charttime - INTERVAL '6 hours'
-    GROUP BY l.stay_id, l.charttime
-)
-SELECT stay_id, min(GREATEST(charttime, inicio_vasopressor)) AS t0_choque
-FROM candidatos
-GROUP BY stay_id;
 ```
 
 ## Referências citadas
@@ -564,6 +472,7 @@ GROUP BY stay_id;
 - Johnson, A. E. W., Kramer, A. A., Clifford, G. D. (2013). A new severity of illness scale using a subset of Acute Physiology And Chronic Health Evaluation data elements shows comparable predictive accuracy. *Critical Care Medicine*, 41(7):1711–1718.
 - Johnson, A. E. W., Stone, D. J., Celi, L. A., Pollard, T. J. (2018). The MIMIC Code Repository: enabling reproducibility in critical care research. *Journal of the American Medical Informatics Association*, 25(1):32–39.
 - Knaus, W. A. et al. (1991). The APACHE III prognostic system: risk prediction of hospital mortality for critically ill hospitalized adults. *Chest*, 100(6):1619–1636.
+- Reyna, M. A., Josef, C. S., Jeter, R. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.
 - Le Gall, J.-R., Lemeshow, S., Saulnier, F. (1993). A new Simplified Acute Physiology Score (SAPS II) based on a European/North American multicenter study. *JAMA*, 270(24):2957–2963.
 - Le Gall, J.-R. et al. (1996). The Logistic Organ Dysfunction system: a new way to assess organ dysfunction in the intensive care unit. *JAMA*, 276(10):802–810.
 - Seymour, C. W., Liu, V. X., Iwashyna, T. J. et al. (2016). Assessment of clinical criteria for sepsis: for the Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*, 315(8):762–774.
