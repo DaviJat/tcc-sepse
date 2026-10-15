@@ -317,6 +317,8 @@ A escolha do momento de referência dos negativos é **a decisão mais delicada*
 - **momento aleatório** dentro da estadia, com semente fixa para ser reprodutível;
 - **momento fixo**, por exemplo 24h após a entrada. É simples, mas fica bem diferente dos positivos.
 
+> **Atualização ([documento 04](04_coortes_e_rotulos.md), seção 6.1):** o pareamento pelo tempo de UTI, feito como descrito acima (sortear para cada negativo um momento com a distribuição dos positivos), **não funcionou**. O momento sorteado precisa caber na estadia, e as estadias sem sepse são curtas, então os negativos ficaram concentrados no começo da estadia (mediana de 18,8h, contra 46,3h nos positivos). A solução adotada inverte o sorteio: para cada positivo, são sorteadas estadias sem o evento que **ainda estavam na UTI no mesmo momento**, e elas recebem o mesmo momento de predição (amostragem pelo conjunto de risco).
+
 Na coorte, com janela de 12h e horizonte de 6h, o t₀ precisa estar a pelo menos 18h da entrada na UTI. Isso dá **2.316 estadias positivas e 44.932 negativas** (4,9% de positivos). Os números consideram só os dados de dentro da UTI.
 
 #### b) Janelas deslizantes, hora a hora
@@ -370,7 +372,8 @@ Fazer as duas custa pouco a mais, porque os **atributos são calculados da mesma
 Nas janelas deslizantes, três cuidados ficam ainda mais importantes:
 - a divisão treino/teste **por paciente** (seção 6.6), porque as janelas vizinhas são quase idênticas;
 - o **desbalanceamento extremo** (0,66% de positivos), o que torna a AUPRC a métrica principal e pede atenção ao limiar de alerta;
-- o **custo**: milhões de linhas pedem que os atributos sejam calculados em SQL ou com bibliotecas eficientes (o `polars` já está no ambiente).
+- o **custo**: milhões de linhas pedem que os atributos sejam calculados em SQL ou com bibliotecas eficientes (o `polars` já está no ambiente);
+- a **subamostragem dos negativos**, se for usada para aliviar o desbalanceamento: ela precisa ser uniforme ao longo da estadia. Se descartar, por exemplo, mais janelas das estadias longas, a distribuição das horas volta a ficar diferente entre os grupos, e reaparece o viés do momento de referência da forma "a". A alternativa mais segura é manter todas as janelas e dar pesos às classes no treino.
 
 ## 5. O que a coorte mostra
 

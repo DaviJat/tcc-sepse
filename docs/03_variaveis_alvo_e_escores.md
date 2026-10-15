@@ -358,6 +358,32 @@ Em ambos, o rótulo de cada exemplo é **binário**: **1** se o evento acontece 
 - **Positivos:** estadias da `sepsis3` com o t₀ **depois** de *janela + horizonte* horas de UTI, para que haja uma janela de observação completa dentro da UTI antes do evento.
 - **Negativos:** estadias que não estão na `sepsis3`.
 
+#### Por que o t₀ é o primeiro dos dois critérios
+
+Todas as estadias da `sepsis3` cumprem os dois critérios. O t₀ não decide **se** houve sepse, só **a partir de quando** ela é contada. Com o primeiro dos dois, a sepse é datada no primeiro sinal, quase sempre a coleta da cultura, antes de a confirmação existir. A escolha tem dois argumentos:
+
+- **É conservadora para a predição.** A janela de observação termina antes de qualquer um dos dois critérios aparecer. Com um t₀ mais tardio, a janela poderia conter o primeiro critério, e o modelo aprenderia a reconhecer uma sepse que já está começando, e não a antecipá-la.
+- **É clinicamente defensável.** O momento em que o médico pede a cultura é quando ele **passou a desconfiar** de infecção. Prever antes disso é o que um alerta precoce deveria fazer.
+
+O ponto fraco não é o t₀; é a **suspeita frouxa** que ele herda da mimic-code:
+
+- **qualquer** cultura vale, inclusive o swab de MRSA colhido por rotina na admissão (ponderação S2);
+- a cefazolina da profilaxia cirúrgica vale como antibiótico (ponderação S2);
+- o SOFA basal é assumido como zero (ponderação S3).
+
+**Quanto a escolha custa.** As outras definições dariam mais positivos, mas a conclusão de que a maioria das sepses se define logo no começo da UTI vale em todas (consulta na seção 6):
+
+| Definição do t₀ | Positivos (t₀ ≥ 18h de UTI) | % das sepses com t₀ antes da UTI ou nas primeiras 6h |
+|---|---:|---:|
+| **O primeiro dos dois** (adotada) | **2.316** | **91,8** |
+| Só a suspeita (`suspected_infection_time`) | 3.810 | 86,6 |
+| Só o `sofa_time` | 3.062 | 77,6 |
+| O último dos dois | 4.556 | 72,4 |
+
+- A definição adotada é a que **menos aproveita** as sepses: as outras dariam de 32% a 97% mais positivos. É o custo de a janela de observação nunca conter um dos critérios.
+- Mesmo na definição mais tardia, **72,4%** das sepses estão completas antes da UTI ou nas primeiras 6h. Exigindo também o antibiótico já prescrito, são 50,3%.
+- **"Antes da UTI" depende de onde cada critério é registrado.** A cultura vem da `microbiologyevents`, que cobre o hospital todo; o antibiótico só conta se foi prescrito na UTI; o SOFA usa sobretudo dados da UTI. Por isso o t₀ antes da entrada é quase sempre a cultura, e só **0,6%** das sepses têm os dois critérios antes da entrada.
+
 #### Quantos positivos sobram
 
 Com janela de observação de 12h, o t₀ precisa estar a pelo menos *12h + horizonte* da entrada na UTI:
@@ -372,7 +398,7 @@ São **só ~5% das 41.296 sepses**. O motivo é a ponderação S1, a seguir.
 
 #### Ponderações
 
-**S1. A sepse costuma começar antes ou logo no início da UTI.** Em **56,0%** das estadias com sepse, o t₀ é **antes** da entrada na UTI; em **35,8%**, nas primeiras 6h. Isso acontece porque a suspeita costuma ser marcada por uma cultura colhida no pronto-socorro ou na enfermaria. Para esses casos, não há histórico **dentro da UTI** antes do evento.
+**S1. A sepse costuma começar antes ou logo no início da UTI.** Em **56,0%** das estadias com sepse, o t₀ (o **primeiro** critério) é **antes** da entrada na UTI; em **35,8%**, nas primeiras 6h. Isso acontece porque a suspeita costuma ser marcada por uma cultura colhida no pronto-socorro ou na enfermaria. Exigindo os dois critérios, a proporção nas primeiras 6h cai de 92% para 72%, mas continua sendo a maioria (veja "Quanto a escolha custa", acima). Para esses casos, não há histórico **dentro da UTI** antes do evento.
 - *Opções:* (a) **excluir** esses casos e aceitar uma coorte de positivos bem menor; (b) **usar dados de antes da UTI**, que a MIMIC-IV tem para exames, mas não para sinais vitais de alta frequência; (c) **mudar a pergunta** para quem já está na UTI, por exemplo prever o **choque séptico** em pacientes com sepse (seção 4.3).
 - *Impacto:* é a decisão que mais muda o tamanho da coorte e o tipo de paciente estudado. Na opção (a), a coorte passa a representar sepses que surgem **durante** a UTI, um grupo diferente (em geral infecções adquiridas na própria UTI).
 
@@ -470,7 +496,7 @@ A reposição volêmica **não** foi operacionalizada (ponderação C1).
 
 - **Escores clínicos:** o **SOFA** mede a disfunção de seis órgãos e define a sepse; o **qSOFA** é uma triagem sem exames, e precisa ser calculado; o **SIRS** é a definição antiga e pouco específica (78,5% das estadias sem sepse têm SIRS ≥ 2); o **SAPS-II** mede a gravidade geral pelas primeiras 24h. Para comparar com os modelos, os escores precisam ser avaliados **no momento da predição**.
 - **A `sepsis3`** cruza a suspeita de infecção (antibiótico + cultura) com o SOFA ≥ 2 entre 48h antes e 24h depois da suspeita. São **41.296 estadias (43,7%)**, com mortalidade de 18,1%.
-- **Alvo 1, sepse:** t₀ é o primeiro entre a suspeita e o SOFA ≥ 2. Em **92%** das estadias, ele cai antes da UTI ou nas primeiras 6h, e só ~2,3 mil têm histórico suficiente para uma janela de 12h + 6h. **28,6%** das sepses vêm de profilaxia cirúrgica ou de culturas de rastreamento.
+- **Alvo 1, sepse:** t₀ é o primeiro entre a suspeita e o SOFA ≥ 2. Em **92%** das estadias, esse primeiro critério aparece antes da UTI ou nas primeiras 6h (72% com os dois critérios), e só ~2,3 mil têm histórico suficiente para uma janela de 12h + 6h. **28,6%** das sepses vêm de profilaxia cirúrgica ou de culturas de rastreamento.
 - **Alvo 2, choque séptico:** não existe pronto. A estimativa exploratória (sepse + vasopressor + lactato > 2) encontra **~9,7 mil estadias**, com mortalidade de 31,1%. A recomendação é prever o choque **entre os pacientes com sepse**, com vasopressores e lactato fora dos atributos.
 
 ## 6. Consultas úteis
@@ -482,6 +508,21 @@ SELECT s.stay_id,
        extract(epoch FROM LEAST(s.suspected_infection_time, s.sofa_time) - i.intime) / 3600 AS t0_horas
 FROM mimiciv_derived.sepsis3 s
 JOIN mimiciv_icu.icustays i USING (stay_id);
+
+-- Sensibilidade do t0: positivos com t0 >= 18h de UTI e % de sepses com t0 antes de 6h de UTI, em cada definição
+WITH s AS (
+    SELECT extract(epoch FROM s.suspected_infection_time - i.intime) / 3600 AS suspeita_h,
+           extract(epoch FROM s.sofa_time - i.intime) / 3600 AS sofa_h
+    FROM mimiciv_derived.sepsis3 s
+    JOIN mimiciv_icu.icustays i USING (stay_id)
+)
+SELECT count(*) FILTER (WHERE LEAST(suspeita_h, sofa_h) >= 18)    AS primeiro_dos_dois,
+       count(*) FILTER (WHERE sofa_h >= 18)                        AS so_sofa_time,
+       count(*) FILTER (WHERE suspeita_h >= 18)                    AS so_suspeita,
+       count(*) FILTER (WHERE GREATEST(suspeita_h, sofa_h) >= 18) AS ultimo_dos_dois,
+       round(100 * avg((LEAST(suspeita_h, sofa_h) < 6)::int), 1)    AS pct_primeiro_antes_de_6h,
+       round(100 * avg((GREATEST(suspeita_h, sofa_h) < 6)::int), 1) AS pct_os_dois_antes_de_6h
+FROM s;
 
 -- Amostra de cultura e antibiótico que caracterizaram a suspeita de cada estadia
 SELECT DISTINCT ON (s.stay_id) s.stay_id, soi.specimen, soi.antibiotic, soi.positive_culture
