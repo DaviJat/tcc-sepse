@@ -9,10 +9,12 @@ dependencies:
   - ipykernel
   # Manipulação de Dados
   - pandas
+  - pyarrow  # leitura e escrita de parquet
   - polars
   - numpy
   # Machine Learning
   - scikit-learn  # Regressão Logística e Random Forest
+  - scipy  # testes estatísticos (Kolmogorov-Smirnov no pareamento)
   - xgboost
   - lightgbm
   # Banco de Dados

@@ -1,0 +1,19 @@
+"""Conexão com o banco da MIMIC-IV, compartilhada pelos notebooks."""
+
+import os
+
+import pandas as pd
+from dotenv import load_dotenv
+from sqlalchemy import create_engine, text
+
+load_dotenv()
+engine = create_engine(
+    f"postgresql+psycopg2://{os.getenv('DB_USER')}:{os.getenv('DB_PASSWORD')}"
+    f"@{os.getenv('DB_HOST')}:{os.getenv('DB_PORT')}/{os.getenv('DB_NAME')}"
+)
+
+
+def sql(consulta, **parametros):
+    # Executa uma consulta SQL e devolve um DataFrame.
+    with engine.connect() as conexao:
+        return pd.read_sql_query(text(consulta), conexao, params=parametros)
