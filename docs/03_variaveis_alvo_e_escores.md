@@ -405,6 +405,7 @@ São **só ~5% das 41.296 sepses**. O motivo é a ponderação S1, a seguir.
 **S2. Profilaxia cirúrgica e culturas de rastreamento.** **28,6%** das sepses são caracterizadas por cefazolina ou por cultura de rastreamento, e na UTI cardiovascular isso é a maioria (seção 3.5). Parte relevante dos positivos provavelmente **não é sepse**.
 - *Opções:* (a) **recalcular a suspeita** sem a cefazolina e sem as culturas de rastreamento; (b) **excluir ou analisar à parte** o pós-operatório (por exemplo, a UTI cardiovascular); (c) manter a definição original e fazer uma **análise de sensibilidade** com a mais restrita.
 - *Impacto:* rótulos errados ensinam o modelo a reconhecer **pós-operatório**, e não sepse.
+- *Decisão:* uma variante da opção (a). A suspeita foi recalculada no estilo do PhysioNet 2019, exigindo antibiótico intravenoso mantido por 72h e hemocultura, em vez de filtrar a cefazolina e o rastreamento pelo nome. A definição original fica como análise de sensibilidade ([documento 04](04_coortes_e_rotulos.md), seção 6.5).
 
 **S3. Uma definição sensível.** SOFA basal zero, limiar de 2 pontos e qualquer antibiótico com qualquer cultura. A prevalência de 44% e a mortalidade de 18,1% (contra 30% a 40% na literatura) mostram que muitos casos são leves.
 - *Opções:* manter o critério do consenso (a escolha mais defensável) e **discutir a limitação**; opcionalmente, analisar um subgrupo mais grave (por exemplo, SOFA ≥ 3 ou dois sistemas).
@@ -485,7 +486,7 @@ A reposição volêmica **não** foi operacionalizada (ponderação C1).
 |---|---|---|---|
 | 1 | t₀ da sepse | Suspeita; `sofa_time`; o primeiro dos dois | **O primeiro dos dois** |
 | 2 | Sepses que começam antes ou no início da UTI (S1) | Excluir; usar dados pré-UTI; mudar a pergunta | Excluir no modelo de sepse e **priorizar o modelo de choque entre as sepses**, que não depende disso |
-| 3 | Profilaxia e rastreamento (S2, C2) | Recalcular a suspeita sem eles; excluir o pós-operatório; análise de sensibilidade | **Recalcular a suspeita** sem cefazolina e sem culturas de rastreamento, com a definição original como análise de sensibilidade. Discutir com o orientador |
+| 3 | Profilaxia e rastreamento (S2, C2) | Recalcular a suspeita sem eles; excluir o pós-operatório; análise de sensibilidade | **Recalcular a suspeita** sem cefazolina e sem culturas de rastreamento, com a definição original como análise de sensibilidade. **Adotada** no estilo do PhysioNet 2019: antibiótico IV por 72h e hemocultura (documento 04, seção 6.5) |
 | 4 | Negativos com suspeita sem disfunção (S4) | Juntos com os demais; avaliar à parte | Juntos no treino; **avaliar à parte** no teste |
 | 5 | Reposição volêmica (C1) | Omitir; exigir volume mínimo | **Omitir** e declarar a limitação |
 | 6 | Lactato no choque (C3) | Exigir; análise sem lactato | **Exigir**, com a versão sem lactato como sensibilidade |
