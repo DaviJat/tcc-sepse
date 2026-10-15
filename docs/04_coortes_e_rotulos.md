@@ -70,16 +70,18 @@ Cada seção dos notebooks termina com um bloco **"O que conferir"**, com os nú
 
 | Arquivo | Conteúdo |
 |---|---|
-| `src/db.py` | Conexão com o PostgreSQL (credenciais do `.env`): `sql()` para consultas, que devolve um DataFrame, e `executar()` para comandos como `CREATE TABLE` |
+| `src/db.py` | Conexão com o PostgreSQL (credenciais do `.env`): `sql()` para consultas, que devolve um DataFrame; `executar()` para comandos como `CREATE TABLE`; e `gravar()`, que grava um DataFrame numa tabela do schema `tcc`, para usar em `JOIN`s |
 | `src/sepse.py` | `criar_tabela_sepse`, que cria a tabela de sepse de cada definição no schema `tcc` do banco (seção 3.2) |
 | `src/amostragem.py` | `amostrar_conjunto_de_risco`, que sorteia os negativos (seção 3.3) |
+| `src/atributos.py` | `resumir_janela`, que transforma as medições de cada janela em atributos, e `conferir_janela`, que para a execução se alguma medição cair fora dela (seção 8.2) |
+| `src/modelagem.py` | A divisão em partes por paciente, os modelos de referência, as métricas, o limiar de alerta e o *bootstrap* por paciente (notebook 05) |
 | `src/graficos.py` | Cores e estilo do matplotlib |
 
 ## 3. Decisões
 
 ### 3.1. Quadro de decisões
 
-As decisões 1 a 8 vêm das ponderações do [documento 03](03_variaveis_alvo_e_escores.md) (seção 4); as demais surgiram nesta etapa.
+As decisões 1 a 8 vêm das ponderações do [documento 03](03_variaveis_alvo_e_escores.md) (seção 4); as 9 a 12 surgiram na montagem das coortes; as 13 e 14, no planejamento dos atributos.
 
 | # | Decisão | Escolha | Sensibilidade | Referências | Detalhes |
 |---|---|---|---|---|---|
@@ -95,6 +97,8 @@ As decisões 1 a 8 vêm das ponderações do [documento 03](03_variaveis_alvo_e_
 | 10 | Início da avaliação no choque | No **t₀ da sepse**, o primeiro critério | Só com todos os critérios (`INICIO_AVALIACAO = "todos_criterios"`) | — | Seção 3.4 |
 | 11 | Parâmetros da definição do choque | **Pendente:** tolerância de 6h entre lactato e vasopressor; busca de 24h antes a 72h depois do t₀ da sepse | Outros valores | A buscar | Documento 03, C6 |
 | 12 | Janela do SOFA na definição da sepse | **A da mimic-code:** SOFA ≥ 2 entre 48h antes e 24h depois da suspeita | — | Seymour et al. 2016 | Seção 3.2 |
+| 13 | Atraso do resultado dos exames | Os exames entram pelo horário do **resultado** (`storetime` da `labevents`, ligado pelo `specimen_id`); a gasometria, pelo da coleta | — | — | Seção 8.2; documento 02, seção 6.5 |
+| 14 | Gasometria no modelo de choque | Entra **sem o lactato** | Sem a gasometria inteira, conferindo com o SHAP | — | Seções 3.5 e 8.2 |
 
 ### 3.2. A definição da sepse (decisões 3 e 12)
 
@@ -461,20 +465,23 @@ As tabelas de sepse ficam no próprio banco, no schema `tcc` (`tcc.sepsis3_physi
 ### 8.1. Pendências
 
 - **Decisão 11:** justificar com a literatura a tolerância de 6h e o período de busca do choque, e escolher os valores a testar.
+- **Valores impossíveis nos sinais vitais:** definir limites fisiológicos para remover os registros que a mimic-code mantém (seção 8.2).
 - **Decisão 4:** confirmar se a avaliação à parte dos negativos com suspeita sem disfunção continua no escopo, já que o modelo de sepse é o complementar.
 - **Levar ao orientador:** a definição da sepse (decisão 3), o início da avaliação no choque (decisão 10, com a população "suspeita que se confirmou como sepse"), o pareamento (decisão 9, com a proporção de positivos definida pelo desenho) e o tamanho da coorte do choque (1.124 positivos, 225 no teste).
 
 ### 8.2. Notebook 04: atributos
 
-Lê as coortes e calcula, para cada linha, os resumos da janela de observação (`t_pred − 12h` até `t_pred`), como na seção 4.10 do documento 02: número de medições, média, mínimo, máximo, último valor e tendência de cada variável. Por etapas:
+O notebook [`04_atributos.ipynb`](../notebooks/04_atributos.ipynb) lê as coortes e calcula, para cada linha, os resumos da janela de observação (`t_pred − 12h` até `t_pred`), como na seção 4.10 do documento 02: número de medições, média, mínimo, máximo, último valor e tendência de cada variável. As janelas das duas coortes são gravadas no banco (`tcc.janelas_atributos`), e o recorte das medições é feito por `JOIN`. É montado **uma etapa por vez**, para revisar cada bloco antes do próximo:
 
-1. **sinais vitais** (`vitalsign`, `gcs`);
-2. **exames de laboratório** (`chemistry`, `complete_blood_count`, `bg`, `coagulation`, `enzyme`), com uma **defasagem** para o atraso do resultado ([documento 02](02_exploracao_das_tabelas.md), seção 6.5);
+1. **sinais vitais** (`vitalsign`, `gcs`): **feita**. São 48 atributos (8 variáveis × 6 resumos) para as 40.082 janelas das duas coortes, sem nenhuma medição fora da janela. Os sinais horários foram medidos em 99% a 99,7% das janelas (mediana de 12 medições), e a temperatura e o Glasgow em 97,6% e 98,8% (mediana de 3). A mediana do número de medições é a mesma entre negativos e positivos. Ficaram alguns valores impossíveis (FC de 1 bpm, SpO₂ de 0,01%, PAM de 299 mmHg), menos de 0,1% das medições, que a mimic-code não remove: o tratamento com limites fisiológicos mais estreitos está pendente;
+2. **exames de laboratório** (`chemistry`, `complete_blood_count`, `coagulation`, `enzyme` e a gasometria `bg`), pelo horário do **resultado** (decisão 13): o `storetime` da `labevents`, ligado pelo `specimen_id`, porque o `charttime` dessas tabelas é o da coleta e o resultado leva de 50 a 90 minutos na mediana ([documento 02](02_exploracao_das_tabelas.md), seção 6.5). A `bg` não tem `specimen_id`, mas o resultado da gasometria sai em minutos;
 3. **débito urinário** (soma na janela);
 4. **SOFA da janela** e demografia (idade, sexo);
 5. **indicadores de ausência** ("a variável foi medida na janela?").
 
-Uma conferência automática obrigatória: **nenhuma medição com horário ≥ `t_pred`**.
+Cada etapa salva um arquivo por coorte em `data/02_interim/` (por exemplo, `atributos_vitais_choque_physionet_j12_h6.parquet`), com o `stay_id` e os atributos. A tabela final, com todos os blocos, o rótulo e a divisão, sai na última etapa.
+
+Uma conferência automática obrigatória, em cada etapa: **nenhuma medição com horário ≥ `t_pred`**.
 
 **Atributos proibidos**, por modelo:
 
@@ -486,9 +493,11 @@ Uma conferência automática obrigatória: **nenhuma medição com horário ≥ 
 | Vasopressores e lactato | ✓ | | Definem o choque (documento 03, C5) |
 | `first_day_*`, `sapsii` | ✓ | ✓ | Resumem as primeiras 24h, que podem estar no futuro (vazamento 4) |
 
-No modelo de choque, a PAM pode entrar: a hipotensão leva ao vasopressor, mas não é critério do rótulo. A gasometria merece cuidado, pelo viés de medição (seção 3.5).
+No modelo de choque, a PAM pode entrar: a hipotensão leva ao vasopressor, mas não é critério do rótulo. A gasometria entra **sem o lactato** (decisão 14), e uma análise de sensibilidade sem a gasometria inteira mostra quanto o modelo depende dela. Tirar só o indicador "foi medido" não basta: os modelos de árvore aprendem com o valor ausente em si, então o padrão de ausência da gasometria carrega o viés de medição de qualquer jeito (seção 3.5).
 
 ### 8.3. Notebook 05: modelos de referência
+
+Criado em [`05_modelos_choque.ipynb`](../notebooks/05_modelos_choque.ipynb), para o modelo de choque, com os atributos já calculados. O cenário completo do modelo, com cada manipulação da base e o plano de treinamento, está no [documento 05](05_cenario_do_modelo.md).
 
 - Regressão Logística, Random Forest, XGBoost e LightGBM, primeiro com os **hiperparâmetros padrão**.
 - Validação cruzada **só no treino**, com `StratifiedGroupKFold` por paciente, sem `shuffle` (seção 2.3).
@@ -500,8 +509,8 @@ No modelo de choque, a PAM pode entrar: a hipotensão leva ao vasopressor, mas n
 ### 8.4. Depois
 
 - **Janelas deslizantes** hora a hora, com as mesmas funções de atributos, e os cuidados do [documento 02](02_exploracao_das_tabelas.md) (seção 4.11), inclusive com a subamostragem dos negativos.
-- **Análises de sensibilidade:** sepse pela definição da mimic-code (decisão 3); choque sem os negativos com vasopressor e nenhum lactato medido (decisão 6); avaliação só com todos os critérios da sepse (decisão 10); outros horizontes (4h e 12h) e outros parâmetros do choque (decisão 11).
-- **Interpretabilidade** com SHAP nos modelos de árvore.
+- **Análises de sensibilidade:** sepse pela definição da mimic-code (decisão 3); choque sem os negativos com vasopressor e nenhum lactato medido (decisão 6); avaliação só com todos os critérios da sepse (decisão 10); choque sem a gasometria (decisão 14); outros horizontes (4h e 12h) e outros parâmetros do choque (decisão 11).
+- **Interpretabilidade** com SHAP nos modelos de árvore: a primeira análise, só no treino, está no notebook 05 (seção 6); a do teste fica para o fim.
 
 ## 9. Resumo
 
