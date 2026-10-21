@@ -116,3 +116,101 @@ def valores_shap(modelo, X):
     import shap
     valores = shap.TreeExplainer(modelo)(X).values
     return valores[:, :, 1] if valores.ndim == 3 else valores
+
+
+def validacao_cruzada(modelo, X, y, partes):
+    """Predição fora da parte (out-of-fold) de cada exemplo e as métricas de cada parte."""
+    from sklearn.base import clone
+    oof = np.zeros(len(y))
+    por_parte = []
+    for k in np.unique(partes):
+        ajuste, validacao = partes != k, partes == k
+        m = clone(modelo).fit(X[ajuste], y[ajuste])
+        oof[validacao] = m.predict_proba(X[validacao])[:, 1]
+        por_parte.append({"parte": int(k), **metricas(y[validacao], oof[validacao])})
+    return oof, pd.DataFrame(por_parte)
+
+
+def selecionar_blocos(blocos, X, y, partes, semente, min_ganho=0.002):
+    """Seleção progressiva (forward) de blocos de atributos pela AUPRC média da validação cruzada.
+
+    Começa sem nenhum bloco e, a cada passo, acrescenta o bloco que mais aumenta a AUPRC de um
+    LightGBM com os hiperparâmetros padrão. Para quando nenhum bloco aumenta a AUPRC em pelo
+    menos `min_ganho`. Devolve os blocos escolhidos, na ordem, e o histórico de cada passo.
+    """
+    escolhidos, historico, melhor = [], [], 0.0
+    while True:
+        candidatos = {}
+        for bloco in [b for b in blocos if b not in escolhidos]:
+            colunas = list(dict.fromkeys(c for b in escolhidos + [bloco] for c in blocos[b]))
+            modelo = LGBMClassifier(random_state=semente, n_jobs=-1, verbose=-1)
+            _, por_parte = validacao_cruzada(modelo, X[colunas], y, partes)
+            candidatos[bloco] = por_parte.AUPRC.mean()
+            historico.append({"passo": len(escolhidos) + 1, "blocos": " + ".join(escolhidos + [bloco]),
+                              "AUPRC": candidatos[bloco]})
+        if not candidatos:
+            break
+        bloco, auprc = max(candidatos.items(), key=lambda kv: kv[1])
+        if auprc - melhor < min_ganho:
+            break
+        escolhidos.append(bloco)
+        melhor = auprc
+    return escolhidos, pd.DataFrame(historico)
+
+
+def espacos_de_busca(semente):
+    """Os modelos e as distribuições de hiperparâmetros da busca aleatória."""
+    from scipy.stats import loguniform, randint, uniform
+    return {
+        "Regressão Logística": (
+            make_pipeline(SimpleImputer(strategy="median", add_indicator=True), StandardScaler(),
+                          LogisticRegression(solver="liblinear", max_iter=5000)),
+            {"logisticregression__C": loguniform(1e-3, 10),
+             "logisticregression__penalty": ["l1", "l2"],
+             "logisticregression__class_weight": [None, "balanced"]},
+        ),
+        "Random Forest": (
+            RandomForestClassifier(n_estimators=300, random_state=semente, n_jobs=-1),
+            {"max_depth": [None, 6, 8, 12, 16],
+             "min_samples_leaf": randint(1, 50),
+             "max_features": ["sqrt", 0.1, 0.2, 0.3],
+             "class_weight": [None, "balanced_subsample"]},
+        ),
+        "XGBoost": (
+            XGBClassifier(random_state=semente, n_jobs=-1, tree_method="hist"),
+            {"n_estimators": randint(100, 800),
+             "learning_rate": loguniform(0.01, 0.2),
+             "max_depth": randint(2, 8),
+             "min_child_weight": randint(1, 20),
+             "subsample": uniform(0.6, 0.4),
+             "colsample_bytree": uniform(0.3, 0.7),
+             "reg_lambda": loguniform(0.1, 20)},
+        ),
+        "LightGBM": (
+            LGBMClassifier(random_state=semente, n_jobs=-1, verbose=-1, subsample_freq=1),
+            {"n_estimators": randint(100, 800),
+             "learning_rate": loguniform(0.01, 0.2),
+             "num_leaves": randint(7, 63),
+             "min_child_samples": randint(10, 120),
+             "subsample": uniform(0.6, 0.4),
+             "colsample_bytree": uniform(0.3, 0.7),
+             "reg_lambda": loguniform(0.1, 20)},
+        ),
+    }
+
+
+def ajustar_hiperparametros(modelo, distribuicoes, X, y, partes, n_iter, semente):
+    """Busca aleatória de hiperparâmetros, com as partes por paciente e a AUPRC como critério.
+
+    Devolve o modelo com os melhores hiperparâmetros (ainda sem treinar), os hiperparâmetros
+    e a tabela de todas as combinações testadas.
+    """
+    from sklearn.base import clone
+    from sklearn.model_selection import RandomizedSearchCV
+    divisoes = [(np.flatnonzero(partes != k), np.flatnonzero(partes == k)) for k in np.unique(partes)]
+    busca = RandomizedSearchCV(modelo, distribuicoes, n_iter=n_iter, scoring="average_precision",
+                               cv=divisoes, refit=False, random_state=semente, n_jobs=1)
+    busca.fit(X, y)
+    resultados = (pd.DataFrame(busca.cv_results_)
+                  .sort_values("rank_test_score")[["params", "mean_test_score", "std_test_score"]])
+    return clone(modelo).set_params(**busca.best_params_), busca.best_params_, resultados

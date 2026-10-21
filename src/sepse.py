@@ -16,7 +16,8 @@ mais antiga de cada estadia. Só muda o que conta como suspeita:
   culturas de rastreamento (não são de sangue) sem uma lista de nomes.
 
 A tabela fica no schema `tcc` do banco, com as mesmas colunas da mimiciv_derived.sepsis3,
-mais o antibiótico e a amostra que caracterizaram a suspeita.
+mais o antibiótico e a amostra que caracterizaram a suspeita. `criar_tabela_suspeita` guarda,
+com os mesmos filtros, todas as suspeitas de infecção, inclusive as sem SOFA >= 2 na janela.
 """
 
 from src.db import executar
@@ -36,9 +37,8 @@ _FILTROS = {
     },
 }
 
-_SQL = """
-DROP TABLE IF EXISTS {tabela};
-CREATE TABLE {tabela} AS
+# Os passos comuns às duas tabelas: antibióticos, culturas, suspeita, cobertura do antibiótico e SOFA
+_CTES = """
 WITH ab_tbl AS (
     SELECT abx.subject_id, abx.hadm_id, abx.stay_id, abx.antibiotic, abx.route,
            abx.starttime AS antibiotic_time,
@@ -141,7 +141,12 @@ WITH ab_tbl AS (
            cns_24hours AS cns, renal_24hours AS renal
     FROM mimiciv_derived.sofa
     WHERE sofa_24hours >= 2
-), s1 AS (
+)"""
+
+_SQL = """
+DROP TABLE IF EXISTS {tabela};
+CREATE TABLE {tabela} AS
+""" + _CTES + """, s1 AS (
     -- Cruzamento com o SOFA >= 2 entre 48h antes e 24h depois da suspeita
     SELECT soi.*, sofa.endtime, sofa.sofa_score, sofa.respiration, sofa.coagulation, sofa.liver,
            sofa.cardiovascular, sofa.cns, sofa.renal,
@@ -164,15 +169,22 @@ FROM s1
 WHERE rn_sus = 1;
 """
 
+# Todas as suspeitas de infecção da definição, com ou sem SOFA >= 2 por perto (uma linha por antibiótico)
+_SQL_SUSPEITA = """
+DROP TABLE IF EXISTS {tabela};
+CREATE TABLE {tabela} AS
+""" + _CTES + """
+SELECT soi.subject_id, soi.hadm_id, soi.stay_id, soi.ab_id, soi.antibiotic, soi.antibiotic_time,
+       soi.culture_time, soi.suspected_infection_time, soi.specimen, soi.positive_culture
+FROM soi
+JOIN cobertura c ON c.subject_id = soi.subject_id AND c.ab_id = soi.ab_id
+WHERE {filtro_duracao};
+"""
 
-def criar_tabela_sepse(definicao):
-    """Cria (ou recria) a tabela de sepse da definição escolhida e devolve o nome dela.
 
-    `definicao` é "physionet" (a principal) ou "mimic" (a da mimic-code).
-    """
+def _criar(sql, tabela, definicao):
     filtros = _FILTROS[definicao]
-    tabela = f"tcc.sepsis3_{definicao}"
-    executar("CREATE SCHEMA IF NOT EXISTS tcc;" + _SQL.format(
+    executar("CREATE SCHEMA IF NOT EXISTS tcc;" + sql.format(
         tabela=tabela,
         filtro_antibiotico=filtros["antibiotico"],
         filtro_cultura=filtros["cultura"],
@@ -180,3 +192,20 @@ def criar_tabela_sepse(definicao):
         vias_iv=", ".join(f"'{v}'" for v in VIAS_INTRAVENOSAS),
     ))
     return tabela
+
+
+def criar_tabela_sepse(definicao):
+    """Cria (ou recria) a tabela de sepse da definição escolhida e devolve o nome dela.
+
+    `definicao` é "physionet" (a principal) ou "mimic" (a da mimic-code).
+    """
+    return _criar(_SQL, f"tcc.sepsis3_{definicao}", definicao)
+
+
+def criar_tabela_suspeita(definicao):
+    """Cria (ou recria) a tabela com todas as suspeitas de infecção da definição e devolve o nome dela.
+
+    São os mesmos filtros da tabela de sepse (antibiótico iniciado na UTI, cultura, duração do
+    antibiótico), sem exigir o SOFA >= 2: uma linha por antibiótico que caracterizou uma suspeita.
+    """
+    return _criar(_SQL_SUSPEITA, f"tcc.suspeita_{definicao}", definicao)

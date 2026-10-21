@@ -73,19 +73,19 @@ Cada seção dos notebooks termina com um bloco **"O que conferir"**, com os nú
 | `src/db.py` | Conexão com o PostgreSQL (credenciais do `.env`): `sql()` para consultas, que devolve um DataFrame; `executar()` para comandos como `CREATE TABLE`; e `gravar()`, que grava um DataFrame numa tabela do schema `tcc`, para usar em `JOIN`s |
 | `src/sepse.py` | `criar_tabela_sepse`, que cria a tabela de sepse de cada definição no schema `tcc` do banco (seção 3.2) |
 | `src/amostragem.py` | `amostrar_conjunto_de_risco`, que sorteia os negativos (seção 3.3) |
-| `src/atributos.py` | `resumir_janela`, que transforma as medições de cada janela em atributos, e `conferir_janela`, que para a execução se alguma medição cair fora dela (seção 8.2) |
-| `src/modelagem.py` | A divisão em partes por paciente, os modelos de referência, as métricas, o limiar de alerta e o *bootstrap* por paciente (notebook 05) |
+| `src/atributos.py` | `resumir_janela` (os resumos de cada janela), `conferir_janela` (para a execução se alguma medição cair fora dela), `LIMITES` e `aplicar_limites` (as faixas fisiológicas) e `consultar_exames` (os exames pelo horário do resultado) |
+| `src/modelagem.py` | A divisão em partes por paciente, os modelos e os espaços de busca, a validação cruzada, a seleção de blocos, o ajuste de hiperparâmetros, as métricas, o limiar de alerta, o *bootstrap* por paciente e os valores SHAP (notebooks 05 e 06) |
 | `src/graficos.py` | Cores e estilo do matplotlib |
 
 ## 3. Decisões
 
 ### 3.1. Quadro de decisões
 
-As decisões 1 a 8 vêm das ponderações do [documento 03](03_variaveis_alvo_e_escores.md) (seção 4); as 9 a 12 surgiram na montagem das coortes; as 13 e 14, no planejamento dos atributos.
+As decisões 1 a 8 vêm das ponderações do [documento 03](03_variaveis_alvo_e_escores.md) (seção 4); as 9 a 12 surgiram na montagem das coortes; as 13 a 18, no cálculo dos atributos e na modelagem.
 
 | # | Decisão | Escolha | Sensibilidade | Referências | Detalhes |
 |---|---|---|---|---|---|
-| 1 | t₀ da sepse | O **primeiro** entre a suspeita de infecção e o SOFA ≥ 2 | — | Reyna et al. 2020 | Documento 03, seção 4.2 |
+| 1 | t₀ da sepse | **Modelo de sepse:** a primeira hora com **SOFA ≥ 2** na janela da suspeita (`sofa_time`). **Modelo de choque:** o **primeiro** entre a suspeita de infecção e o SOFA ≥ 2 | Modelo de sepse com o primeiro dos dois (`T0_SEPSE = "primeiro_criterio"`) | Cohen et al. 2024; Kamran et al. 2024; Reyna et al. 2020 | [Documento 06](06_tempo_zero_da_sepse.md); documento 03, seção 4.2 |
 | 2 | Sepses que começam antes ou no início da UTI | Excluídas do modelo de sepse; o **choque** passa a ser o modelo principal | — | — | Documento 03, S1; seção 5.2 |
 | 3 | Definição da sepse (profilaxia e rastreamento) | **Estilo PhysioNet 2019:** antibiótico IV mantido por 72h e hemocultura | A `sepsis3` da mimic-code (`DEFINICAO_SEPSE = "mimic"`) | Reyna et al. 2020; Rockenschaub et al. 2023; Rhee et al. 2017; Seymour et al. 2016 | Seção 3.2 |
 | 4 | Negativos com suspeita sem disfunção | **Pendente:** avaliar à parte no teste do modelo de sepse | — | — | Documento 03, S4 |
@@ -99,6 +99,10 @@ As decisões 1 a 8 vêm das ponderações do [documento 03](03_variaveis_alvo_e_
 | 12 | Janela do SOFA na definição da sepse | **A da mimic-code:** SOFA ≥ 2 entre 48h antes e 24h depois da suspeita | — | Seymour et al. 2016 | Seção 3.2 |
 | 13 | Atraso do resultado dos exames | Os exames entram pelo horário do **resultado** (`storetime` da `labevents`, ligado pelo `specimen_id`); a gasometria, pelo da coleta | — | — | Seção 8.2; documento 02, seção 6.5 |
 | 14 | Gasometria no modelo de choque | Entra **sem o lactato** | Sem a gasometria inteira, conferindo com o SHAP | — | Seções 3.5 e 8.2 |
+| 15 | Valores fisiologicamente impossíveis | **Descartados** antes do resumo (a medição vira ausente), pelas faixas de `LIMITES` em `src/atributos.py` | — | van de Water et al. 2024 (ricu); Harutyunyan et al. 2019 | Seção 8.2; [resultado 01](resultados/01_linha_de_base_sinais_vitais.md) |
+| 16 | SOFA como atributo no modelo de choque | **Sem o componente cardiovascular**, que pontua pelo vasopressor: entram os outros cinco componentes e o `sofa_sem_cardio`. No modelo de sepse, o SOFA entra completo | — | — | Seção 8.2 |
+| 17 | Janela dos exames | **24h** antes do `t_pred`, com o resultado liberado antes dele; os outros blocos usam 12h | — | — | Seção 8.2 |
+| 18 | Seleção de atributos e ajuste de hiperparâmetros | Seleção progressiva **por blocos** e **busca aleatória** de hiperparâmetros, na validação cruzada do treino | — | Bergstra e Bengio 2012 | Seção 8.3 |
 
 ### 3.2. A definição da sepse (decisões 3 e 12)
 
@@ -363,6 +367,8 @@ Com **225 positivos no teste**, as métricas vão ter **intervalos de confiança
 
 ## 5. Modelo de sepse (notebook 02, complementar)
 
+> **Atenção:** os números desta seção são da versão anterior do notebook 02, com o t₀ no **primeiro** entre a suspeita e o SOFA ≥ 2. O t₀ do modelo de sepse passou a ser o `sofa_time` (decisão 1, [documento 06](06_tempo_zero_da_sepse.md)), e eles serão atualizados quando o notebook 02 for executado de novo. Ficam aqui como o resultado da análise de sensibilidade (`T0_SEPSE = "primeiro_criterio"`).
+
 ### 5.1. Coorte e rótulos
 
 Para ter uma janela de 12h dentro da UTI e ainda 6h de antecedência, o t₀ da sepse precisa estar a pelo menos **18h** da entrada.
@@ -465,52 +471,54 @@ As tabelas de sepse ficam no próprio banco, no schema `tcc` (`tcc.sepsis3_physi
 ### 8.1. Pendências
 
 - **Decisão 11:** justificar com a literatura a tolerância de 6h e o período de busca do choque, e escolher os valores a testar.
-- **Valores impossíveis nos sinais vitais:** definir limites fisiológicos para remover os registros que a mimic-code mantém (seção 8.2).
 - **Decisão 4:** confirmar se a avaliação à parte dos negativos com suspeita sem disfunção continua no escopo, já que o modelo de sepse é o complementar.
 - **Levar ao orientador:** a definição da sepse (decisão 3), o início da avaliação no choque (decisão 10, com a população "suspeita que se confirmou como sepse"), o pareamento (decisão 9, com a proporção de positivos definida pelo desenho) e o tamanho da coorte do choque (1.124 positivos, 225 no teste).
 
 ### 8.2. Notebook 04: atributos
 
-O notebook [`04_atributos.ipynb`](../notebooks/04_atributos.ipynb) lê as coortes e calcula, para cada linha, os resumos da janela de observação (`t_pred − 12h` até `t_pred`), como na seção 4.10 do documento 02: número de medições, média, mínimo, máximo, último valor e tendência de cada variável. As janelas das duas coortes são gravadas no banco (`tcc.janelas_atributos`), e o recorte das medições é feito por `JOIN`. É montado **uma etapa por vez**, para revisar cada bloco antes do próximo:
+O notebook [`04_atributos.ipynb`](../notebooks/04_atributos.ipynb) lê as duas coortes e calcula seis blocos de atributos para cada janela. As janelas são gravadas no banco (`tcc.janelas_atributos`), e o recorte das medições é feito por `JOIN`. Cada bloco é salvo num arquivo por coorte em `data/02_interim/` (`atributos_{bloco}_{modelo}_physionet_j12_h6.parquet`).
 
-1. **sinais vitais** (`vitalsign`, `gcs`): **feita**. São 48 atributos (8 variáveis × 6 resumos) para as 40.082 janelas das duas coortes, sem nenhuma medição fora da janela. Os sinais horários foram medidos em 99% a 99,7% das janelas (mediana de 12 medições), e a temperatura e o Glasgow em 97,6% e 98,8% (mediana de 3). A mediana do número de medições é a mesma entre negativos e positivos. Ficaram alguns valores impossíveis (FC de 1 bpm, SpO₂ de 0,01%, PAM de 299 mmHg), menos de 0,1% das medições, que a mimic-code não remove: o tratamento com limites fisiológicos mais estreitos está pendente;
-2. **exames de laboratório** (`chemistry`, `complete_blood_count`, `coagulation`, `enzyme` e a gasometria `bg`), pelo horário do **resultado** (decisão 13): o `storetime` da `labevents`, ligado pelo `specimen_id`, porque o `charttime` dessas tabelas é o da coleta e o resultado leva de 50 a 90 minutos na mediana ([documento 02](02_exploracao_das_tabelas.md), seção 6.5). A `bg` não tem `specimen_id`, mas o resultado da gasometria sai em minutos;
-3. **débito urinário** (soma na janela);
-4. **SOFA da janela** e demografia (idade, sexo);
-5. **indicadores de ausência** ("a variável foi medida na janela?").
+| Bloco | Variáveis | Janela | Atributos |
+|---|---|---|---:|
+| `vitais` | FC, PAS, PAD, PAM, FR, temperatura, SpO₂, Glasgow | 12h | 48 |
+| `exames` | 23 variáveis de química, hemograma, coagulação, enzimas e gasometria, pelo horário do **resultado** (decisão 13) | 24h (decisão 17) | 138 |
+| `urina` | Débito urinário: soma, mL/h, mL/kg/h e número de registros | 12h | 4 |
+| `sofa` | Seis componentes, total, total sem o cardiovascular e as variações em 12h | Até o `t_pred` | 10 |
+| `demografia` | Idade, sexo, peso, tempo de internação antes da UTI, UTI de entrada | Conhecidos no `t_pred` | 12 |
+| `tratamentos` | Ventilação invasiva, suporte não invasivo, vasopressor | 12h | 6 |
 
-Cada etapa salva um arquivo por coorte em `data/02_interim/` (por exemplo, `atributos_vitais_choque_physionet_j12_h6.parquet`), com o `stay_id` e os atributos. A tabela final, com todos os blocos, o rótulo e a divisão, sai na última etapa.
+Cada variável dos blocos `vitais` e `exames` é resumida em número de medições, média, mínimo, máximo, último valor e tendência. Em todas as etapas, uma conferência automática para a execução se houver **alguma medição com horário ≥ `t_pred`**, e os valores fora das faixas fisiológicas são descartados antes do resumo (decisão 15).
 
-Uma conferência automática obrigatória, em cada etapa: **nenhuma medição com horário ≥ `t_pred`**.
-
-**Atributos proibidos**, por modelo:
+**Atributos proibidos**, por modelo (os blocos são os mesmos; cada notebook de modelagem retira os seus):
 
 | Proibido | Choque | Sepse | Motivo |
 |---|:---:|:---:|---|
 | Óbito, tempo de UTI e de internação, alta | ✓ | ✓ | Só conhecidos no fim (vazamento 1 do documento 02) |
 | Códigos CID e Charlson da internação atual | ✓ | ✓ | Atribuídos na alta (vazamento 2) |
 | Antibióticos, culturas, colunas da tabela de sepse | ✓ | ✓ | Definem a sepse (vazamento 3) |
-| Vasopressores e lactato | ✓ | | Definem o choque (documento 03, C5) |
+| Lactato, vasopressor e componente cardiovascular do SOFA (com o total) | ✓ | | Definem o choque (documento 03, C5; decisão 16) |
 | `first_day_*`, `sapsii` | ✓ | ✓ | Resumem as primeiras 24h, que podem estar no futuro (vazamento 4) |
+| Horas desde a entrada na UTI e desde o início da sepse | ✓ | ✓ | Variáveis do desenho da coorte |
 
-No modelo de choque, a PAM pode entrar: a hipotensão leva ao vasopressor, mas não é critério do rótulo. A gasometria entra **sem o lactato** (decisão 14), e uma análise de sensibilidade sem a gasometria inteira mostra quanto o modelo depende dela. Tirar só o indicador "foi medido" não basta: os modelos de árvore aprendem com o valor ausente em si, então o padrão de ausência da gasometria carrega o viés de medição de qualquer jeito (seção 3.5).
+No modelo de choque, a PAM pode entrar: a hipotensão leva ao vasopressor, mas não é critério do rótulo. A gasometria entra **sem o lactato** (decisão 14). Mas o excesso de base, o bicarbonato e o ânion gap acompanham a acidose lática e funcionam, em parte, como **substitutos do lactato**: a análise de sensibilidade sem a gasometria e sem esses marcadores mostra quanto o modelo depende deles.
 
-### 8.3. Notebook 05: modelos de referência
+### 8.3. Notebooks 05 e 06: modelos
 
-Criado em [`05_modelos_choque.ipynb`](../notebooks/05_modelos_choque.ipynb), para o modelo de choque, com os atributos já calculados. O cenário completo do modelo, com cada manipulação da base e o plano de treinamento, está no [documento 05](05_cenario_do_modelo.md).
+[`05_modelos_choque.ipynb`](../notebooks/05_modelos_choque.ipynb) (choque, principal) e [`06_modelos_sepse.ipynb`](../notebooks/06_modelos_sepse.ipynb) (sepse, complementar) têm o mesmo roteiro; só mudam a coorte e os atributos proibidos. Tudo, menos a avaliação final, usa só o treino, com validação cruzada em 5 partes por paciente (seção 2.3):
 
-- Regressão Logística, Random Forest, XGBoost e LightGBM, primeiro com os **hiperparâmetros padrão**.
-- Validação cruzada **só no treino**, com `StratifiedGroupKFold` por paciente, sem `shuffle` (seção 2.3).
-- Regressão Logística dentro de um `Pipeline` com imputação, indicador de ausência e padronização, ajustado só no treino (vazamento 7).
-- Comparação com o **SOFA e o qSOFA no `t_pred`** (decisão 8).
-- Métrica principal: **AUPRC**; também AUROC, sensibilidade e especificidade, com intervalos de confiança por *bootstrap*.
-- Experimentos registrados no **MLflow**. Avaliação no teste **uma vez só**, no fim.
+1. **Linha de base:** Regressão Logística, Random Forest, XGBoost e LightGBM, com os hiperparâmetros padrão e todos os atributos permitidos.
+2. **Seleção de blocos** (decisão 18): seleção progressiva dos blocos de atributos pela AUPRC de um LightGBM padrão; um bloco entra se aumentar a AUPRC em pelo menos 0,002.
+3. **Ajuste de hiperparâmetros** (decisão 18): busca aleatória com 25 combinações por modelo, nos blocos escolhidos, com a AUPRC como critério. A regressão logística testa a penalidade L1, que zera os coeficientes dos atributos que não ajudam.
+4. **Comparação** com a linha de base e com o **qSOFA e o SOFA no `t_pred`** (decisão 8); limiar de alerta com 80% de sensibilidade; SHAP do melhor modelo de árvore.
+5. **Avaliação no teste**, uma vez só, no fim, com intervalos de confiança por *bootstrap* de pacientes.
+
+Como a seleção de blocos e o ajuste usam as mesmas partes da validação cruzada, a AUPRC da validação cruzada dos modelos ajustados é um pouco otimista; a estimativa sem esse viés é a do teste. Os experimentos são registrados no **MLflow**. O cenário completo está no [documento 05](05_cenario_do_modelo.md).
 
 ### 8.4. Depois
 
 - **Janelas deslizantes** hora a hora, com as mesmas funções de atributos, e os cuidados do [documento 02](02_exploracao_das_tabelas.md) (seção 4.11), inclusive com a subamostragem dos negativos.
-- **Análises de sensibilidade:** sepse pela definição da mimic-code (decisão 3); choque sem os negativos com vasopressor e nenhum lactato medido (decisão 6); avaliação só com todos os critérios da sepse (decisão 10); choque sem a gasometria (decisão 14); outros horizontes (4h e 12h) e outros parâmetros do choque (decisão 11).
-- **Interpretabilidade** com SHAP nos modelos de árvore: a primeira análise, só no treino, está no notebook 05 (seção 6); a do teste fica para o fim.
+- **Análises de sensibilidade:** sepse pela definição da mimic-code (decisão 3); choque sem os negativos com vasopressor e nenhum lactato medido (decisão 6); avaliação só com todos os critérios da sepse (decisão 10); choque sem a gasometria e sem os marcadores de acidose (decisão 14); outros horizontes (4h e 12h) e outros parâmetros do choque (decisão 11).
+- **Interpretabilidade** com SHAP no conjunto de teste, junto com a avaliação final.
 
 ## 9. Resumo
 
@@ -522,7 +530,11 @@ Criado em [`05_modelos_choque.ipynb`](../notebooks/05_modelos_choque.ipynb), par
 - **Pontos de atenção:** 830 negativos do choque (7,4%) têm rótulo incerto por falta de lactato e saem na sensibilidade da decisão 6; as horas desde a sepse, não pareadas, diferem um pouco entre as classes (D = 0,069); e, com 225 positivos no teste, as métricas do choque vão ter intervalos de confiança largos.
 
 ## Referências citadas
+- Cohen, S. N. et al. (2024). Subtle variation in sepsis-III definitions markedly influences predictive performance within and across methods. *Scientific Reports*, 14:1920.
+- Kamran, F., Tjandra, D., Heiler, A. et al. (2024). Evaluation of sepsis prediction models before onset of treatment. *NEJM AI*, 1(3).
 - Johnson, A. E. W., Aboab, J., Raffa, J. D. et al. (2018). A comparative analysis of sepsis identification methods in an electronic database. *Critical Care Medicine*, 46(4):494–499.
+- Bergstra, J., Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research*, 13:281–305.
+- Harutyunyan, H., Khachatrian, H., Kale, D. C., Ver Steeg, G., Galstyan, A. (2019). Multitask learning and benchmarking with clinical time series data. *Scientific Data*, 6:96.
 - Lubin, J. H., Gail, M. H. (1984). Biased selection of controls for case-control analyses of cohort studies. *Biometrics*, 40(1):63–75.
 - Reyna, M. A., Josef, C. S., Jeter, R. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.
 - Rhee, C., Dantes, R., Epstein, L. et al. (2017). Incidence and trends of sepsis in US hospitals using clinical vs claims data, 2009-2014. *JAMA*, 318(13):1241–1249.
@@ -530,4 +542,5 @@ Criado em [`05_modelos_choque.ipynb`](../notebooks/05_modelos_choque.ipynb), par
 - Seymour, C. W., Liu, V. X., Iwashyna, T. J. et al. (2016). Assessment of clinical criteria for sepsis: for the Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*, 315(8):762–774.
 - Shankar-Hari, M. et al. (2016). Developing a new definition and assessing new clinical criteria for septic shock: for the Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*, 315(8):775–787.
 - Singer, M. et al. (2016). The third international consensus definitions for sepsis and septic shock (Sepsis-3). *JAMA*, 315(8):801–810.
+- van de Water, R., Schmidt, H., Elbers, P., Thoral, P., Arnrich, B., Rockenschaub, P. (2024). Yet Another ICU Benchmark: a flexible multi-center framework for clinical ML. *International Conference on Learning Representations (ICLR)*.
 - Vincent, J.-L., Moreno, R., Takala, J. et al. (1996). The SOFA (Sepsis-related Organ Failure Assessment) score to describe organ dysfunction/failure. *Intensive Care Medicine*, 22(7):707–710.
