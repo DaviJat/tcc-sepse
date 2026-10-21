@@ -134,7 +134,7 @@ Usar o Charlson (ou qualquer código CID) da internação atual como atributo é
 | Início do antibiótico | 71 |
 | Alta da UTI | 168 |
 
-**Tempo zero.** O t₀ é o **primeiro** entre a suspeita de infecção e o SOFA ≥ 2, quando os critérios de sepse começam a ser preenchidos (decisão 1, [documento 04](04_coortes_e_rotulos.md), seção 3.1). Aqui, **t₀ = 22h**.
+**Tempo zero.** No modelo de sepse, o t₀ é o `sofa_time`, a primeira hora com SOFA ≥ 2 na janela da suspeita (decisão 1, [documento 04](04_definicao_da_sepse.md), seção 4). Aqui, **t₀ = 22h**. Na exploração inicial, o t₀ era o primeiro entre a suspeita e o SOFA ≥ 2, que na Paciente A também dá 22h.
 
 **`sofa_time` não é o primeiro SOFA ≥ 2 da estadia.** O SOFA da Paciente A já era ≥ 2 desde a hora 10. A `sepsis3` só procura o SOFA ≥ 2 **dentro da janela de 48h antes a 24h depois da suspeita de infecção** (de 22h a 94h, neste caso), e a primeira hora com SOFA ≥ 2 nessa janela é 22h. A disfunção orgânica anterior fica fora da janela e não conta. Isso aconteceu também na estadia real do notebook. É uma consequência da definição, e precisa ser lembrada ao interpretar o t₀.
 
@@ -271,7 +271,7 @@ Dois pontos:
 
 ### 4.11. Duas formas de montar os exemplos
 
-A seção anterior transformou **uma** janela em uma linha. Falta decidir **quantas janelas** tirar de cada estadia e **onde** colocá-las. Há duas formas clássicas de fazer isso, e **o projeto vai usar as duas**.
+A seção anterior transformou **uma** janela em uma linha. Falta decidir **quantas janelas** tirar de cada estadia e **onde** colocá-las. Há duas formas clássicas de fazer isso. O projeto começou pela primeira, como linha de base, e passou à segunda (decisão 20, [documento 06](06_janelas_e_rotulos.md), seção 2).
 
 #### a) Um exemplo por estadia
 
@@ -287,9 +287,9 @@ sem sepse:   entrada ─────────[ janela 12h ]ref ────�
                               momento de referência (escolhido)
 ```
 
-A escolha do momento de referência dos negativos é **a decisão mais delicada** dessa forma. Se for feita de um jeito diferente da dos positivos, o modelo aprende a diferença de posição na estadia, e não a sepse. Por exemplo, se a referência dos negativos for perto da alta, quando os pacientes já estão melhores, o modelo vai "prever a sepse" só por reconhecer quem está prestes a ter alta. A solução adotada, a amostragem pelo conjunto de risco, está no [documento 04](04_coortes_e_rotulos.md) (seção 3.3).
+A escolha do momento de referência dos negativos é **a decisão mais delicada** dessa forma. Se for feita de um jeito diferente da dos positivos, o modelo aprende a diferença de posição na estadia, e não a sepse. Por exemplo, se a referência dos negativos for perto da alta, quando os pacientes já estão melhores, o modelo vai "prever a sepse" só por reconhecer quem está prestes a ter alta. Na primeira versão do projeto, a solução foi a amostragem pelo conjunto de risco (decisão 9, [documento 06](06_janelas_e_rotulos.md), seção 2.1).
 
-Na exploração, com a `sepsis3` da mimic-code, janela de 12h e horizonte de 6h, o t₀ precisa estar a pelo menos 18h da entrada na UTI. Isso dá **2.316 estadias positivas e 44.932 candidatas a negativo** (4,9% de positivos). As coortes finais estão no documento 04.
+Na exploração, com a `sepsis3` da mimic-code, janela de 12h e horizonte de 6h, o t₀ precisa estar a pelo menos 18h da entrada na UTI. Isso dá **2.316 estadias positivas e 44.932 candidatas a negativo** (4,9% de positivos).
 
 #### b) Janelas deslizantes, hora a hora
 
@@ -330,19 +330,19 @@ Na exploração, com os mesmos parâmetros, são **2,27 milhões de janelas**, d
 | **Métricas** | Por estadia (AUROC, AUPRC, sensibilidade...) | Por janela, e também por estadia: quanto antes veio o primeiro alerta, quantos alarmes falsos por dia |
 | **Comparação com SOFA, qSOFA e SAPS-II** | Direta: os escores também avaliam um momento | Exige calcular os escores a cada hora |
 
-#### Por que fazer as duas
+#### Da primeira para a segunda
 
 As duas formas se complementam:
 
 - **Por estadia** é a forma mais simples, com exemplos independentes. A comparação com os escores clínicos, que também são "fotografias" de um momento, é direta. Serve como **ponto de partida**.
 - **Janelas deslizantes** respondem à pergunta que importa na prática: o modelo daria o alerta **a tempo**, sem soar o tempo todo? Permite medir **quanto antes** do evento vem o primeiro alerta e **quantos alarmes falsos** o modelo gera, o que se liga à preocupação com a fadiga de alarmes do relatório.
 
-Fazer as duas custa pouco a mais, porque os **atributos são calculados da mesma forma** (a função que transforma uma janela em uma linha, da seção 4.10). Só muda **quais janelas** são geradas. Comparar os resultados também é informativo em si: se o modelo vai bem por estadia e mal nas janelas deslizantes, ele funciona como "fotografia", mas não como monitor.
+O projeto usou a forma por estadia até 18/10 e passou às janelas deslizantes em 21/10, pelos motivos do [documento 06](06_janelas_e_rotulos.md) (seção 2.2): o momento dos negativos deixava de ser uma escolha, todas as estadias passavam a entrar, e só assim dá para medir a antecedência do alerta e os alarmes falsos.
 
 Nas janelas deslizantes, três cuidados ficam ainda mais importantes:
 - a divisão treino/teste **por paciente** (seção 6.6), porque as janelas vizinhas são quase idênticas;
 - o **desbalanceamento extremo** (0,66% de positivos), o que torna a AUPRC a métrica principal e pede atenção ao limiar de alerta;
-- o **custo**: milhões de linhas pedem que os atributos sejam calculados em SQL ou com bibliotecas eficientes (o `polars` já está no ambiente);
+- o **custo**: milhões de linhas pedem um cálculo eficiente dos atributos (no projeto, somas móveis por faixa horária, [documento 07](07_atributos.md), seção 5);
 - a **subamostragem dos negativos**, se for usada para aliviar o desbalanceamento: ela precisa ser uniforme ao longo da estadia. Se descartar, por exemplo, mais janelas das estadias longas, a distribuição das horas volta a ficar diferente entre os grupos, e reaparece o viés do momento de referência da forma "a". A alternativa mais segura é manter todas as janelas e dar pesos às classes no treino.
 
 ## 5. O que a coorte mostra
@@ -363,7 +363,7 @@ Numa amostra de ~2% das estadias, o intervalo mediano entre duas medições cons
 Uma janela de observação curta tem muitos sinais vitais e poucos ou nenhum exame. **Metade das estadias nunca tem lactato medido na UTI.** O tratamento de valores ausentes é inevitável, e o tamanho da janela precisa levar em conta o ritmo dos exames.
 
 ### 5.2. Quando a sepse começa
-Com o t₀ definido como o primeiro entre a suspeita de infecção e o SOFA ≥ 2, a maior parte das sepses começa **antes ou logo no início** da UTI: muitos pacientes já chegam infectados e graves, sem histórico dentro da UTI antes do evento. A análise está no [documento 04](04_coortes_e_rotulos.md) (seção 5.2), e as opções, na ponderação S1 do [documento 03](03_variaveis_alvo_e_escores.md). Foi o que levou o projeto a ter o choque séptico como modelo principal.
+Com o t₀ definido como o primeiro entre a suspeita de infecção e o SOFA ≥ 2, a maior parte das sepses começa **antes ou logo no início** da UTI: muitos pacientes já chegam com a cultura colhida no pronto-socorro, sem histórico dentro da UTI antes do evento (ponderação S1 do [documento 03](03_variaveis_alvo_e_escores.md)). Foi o que levou o projeto, em 08/10, a ter o choque séptico como modelo principal. A revisão do t₀ e a forma como as janelas deslizantes lidam com isso estão nos documentos [04](04_definicao_da_sepse.md) (seção 4) e [06](06_janelas_e_rotulos.md) (seção 3).
 
 ## 6. Vazamentos de dados identificados
 
@@ -407,7 +407,7 @@ Com o `charttime`, uma creatinina colhida no fim da janela entraria no modelo an
 ### 6.6. Mesmo paciente no treino e no teste
 Estadias do mesmo paciente compartilham idade, comorbidades e condições crônicas (uma creatinina sempre alta na doença renal crônica, por exemplo). Se uma estadia fica no treino e a outra no teste, o modelo acerta por **reconhecer o paciente**, não os sinais de sepse. Com 48% das estadias vindo de pacientes com mais de uma estadia, o efeito não é pequeno. Com janelas deslizantes, piora: a janela das 10h e a das 11h compartilham 11 das 12 horas.
 
-A solução é dividir **por paciente**: todas as estadias e janelas de um `subject_id` vão para o mesmo lado. A divisão adotada está no [documento 04](04_coortes_e_rotulos.md) (seção 2.3). Uma validação ainda mais realista é **temporal**: treinar com os pacientes mais antigos e testar com os mais recentes, usando a coluna `anchor_year_group` da `patients`.
+A solução é dividir **por paciente**: todas as estadias e janelas de um `subject_id` vão para o mesmo lado. A divisão adotada está no [documento 06](06_janelas_e_rotulos.md) (seção 5). Uma validação ainda mais realista é **temporal**: treinar com os pacientes mais antigos e testar com os mais recentes, usando a coluna `anchor_year_group` da `patients`.
 
 ### 6.7. Pré-processamento com todos os dados
 Imputar valores ausentes com a média, padronizar atributos ou selecionar as "melhores" variáveis usando **todos** os dados deixa estatísticas do teste passarem para o treino. Tudo isso precisa ser ajustado **só no treino**, dentro de um `Pipeline` do scikit-learn, que aplica ao teste as transformações aprendidas no treino.
@@ -420,11 +420,11 @@ Na Paciente A, o SOFA já era ≥ 2 a partir da hora 10, dentro da janela de obs
 - As tabelas do projeto têm **cinco formas de lidar com o tempo**. Cada uma entra no modelo de um jeito: atributos fixos, resumos na janela, "em uso na janela" ou valor por hora.
 - Os sinais vitais chegam a cada ~1h; os exames, a cada várias horas, e metade das estadias não tem lactato. **Lacunas são a regra.**
 - A janela de observação vira **uma linha de tabela** por engenharia de atributos, e a tendência carrega a dinâmica temporal.
-- Os exemplos vão ser montados de **duas formas**: um por estadia e janelas deslizantes hora a hora. A primeira é a mais simples e comparável com os escores clínicos; a segunda imita o monitoramento contínuo na UTI.
+- Os exemplos podem ser montados de **duas formas**: um por estadia e janelas deslizantes hora a hora. O projeto começou pela primeira e adotou a segunda, que imita o monitoramento contínuo na UTI.
 - A maior parte das sepses começa **antes ou logo no início da UTI**, sem histórico dentro dela antes do evento.
 - Foram identificados **sete vazamentos de dados**, dos óbvios (óbito, tempo de UTI) aos sutis (Charlson pelos códigos da alta, atraso dos exames, mesmo paciente no treino e no teste).
 
-As decisões que vieram depois (o t₀, a definição do choque, o momento dos negativos, a divisão treino/teste) estão no quadro de decisões do [documento 04](04_coortes_e_rotulos.md) (seção 3.1). O tratamento do Charlson e do atraso dos exames fica para o notebook de atributos.
+As decisões que vieram depois estão no quadro do [documento 00](00_visao_geral.md). O Charlson ficou fora dos atributos, e o atraso dos exames é tratado pelo horário do resultado ([documento 07](07_atributos.md), seção 2).
 
 ## Referências citadas
 - Charlson, M. E., Pompei, P., Ales, K. L., MacKenzie, C. R. (1987). A new method of classifying prognostic comorbidity in longitudinal studies: development and validation. *Journal of Chronic Diseases*, 40(5):373–383.

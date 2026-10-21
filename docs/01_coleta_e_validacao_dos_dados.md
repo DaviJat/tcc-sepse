@@ -9,7 +9,7 @@ A **sepse** é uma disfunção orgânica potencialmente fatal causada por uma re
 
 Desde 2016, o consenso **Sepsis-3** define a sepse pela disfunção orgânica medida pelo escore **SOFA** (aumento ≥ 2 pontos) na presença de infecção. O choque séptico exige, além da sepse, vasopressor para manter a PAM ≥ 65 mmHg e lactato > 2 mmol/L [Singer et al. 2016]. Esses critérios, porém, só **confirmam** o quadro depois que a disfunção já está instalada.
 
-**Objetivo do TCC:** desenvolver modelos de aprendizado de máquina (Regressão Logística, Random Forest, XGBoost e LightGBM) que **antecipem** a sepse e o choque séptico em pacientes de UTI. A ideia é identificar alterações precoces nas séries temporais de sinais vitais e exames em janelas de horas antes de os critérios clínicos serem atingidos. Os modelos serão comparados com escores estáticos tradicionais (SOFA, qSOFA e SAPS-II), priorizando sensibilidade e AUPRC, por serem dados desbalanceados.
+**Objetivo do TCC:** desenvolver modelos de aprendizado de máquina (Regressão Logística, Random Forest, XGBoost e LightGBM) que **antecipem** a sepse e o choque séptico em pacientes de UTI. A ideia é identificar alterações precoces nas séries temporais de sinais vitais e exames em janelas de horas antes de os critérios clínicos serem atingidos. Os modelos são comparados com escores clínicos tradicionais (SOFA e qSOFA), priorizando sensibilidade e AUPRC, por serem dados desbalanceados.
 
 ## 2. Organização do projeto
 
@@ -29,10 +29,10 @@ O projeto segue o pipeline padrão de um projeto de aprendizado de máquina:
 |---|---|---|
 | **1. Coleta e seleção da base** | Escolha da base, obtenção do acesso, download e carga em banco de dados | Concluída |
 | **2. Validação dos dados** | Conferir se a carga está íntegra e completa | Concluída |
-| **3. Pré-processamento** | Limpeza, padronização, definição clínica dos eventos, coorte | Concluída: parte pela mimic-code (este documento), parte nos [documentos 02 a 04](04_coortes_e_rotulos.md) |
-| **4. Engenharia de atributos** | Janelas temporais, agregações | Próxima etapa |
-| **5. Treinamento** | Regressão Logística, Random Forest, XGBoost e LightGBM, rastreados no MLflow (ver [seção 2.1](#21-escolha-dos-algoritmos)) | A fazer |
-| **6. Avaliação** | Sensibilidade, especificidade, F1, AUROC, AUPRC; comparação com SOFA, qSOFA e SAPS-II | A fazer |
+| **3. Pré-processamento** | Limpeza, padronização, definição clínica dos eventos, janelas e rótulos | Parte pela mimic-code (este documento), parte nos documentos [02](02_exploracao_das_tabelas.md) a [06](06_janelas_e_rotulos.md) |
+| **4. Engenharia de atributos** | Resumos das janelas de observação | [Documento 07](07_atributos.md) |
+| **5. Treinamento** | Regressão Logística, Random Forest, XGBoost e LightGBM, rastreados no MLflow (ver [seção 2.1](#21-escolha-dos-algoritmos)) | [Documento 08](08_modelagem_e_avaliacao.md) |
+| **6. Avaliação** | AUPRC, AUROC, sensibilidade, especificidade, alertas por estadia; comparação com SOFA e qSOFA | [Documento 08](08_modelagem_e_avaliacao.md) |
 
 Este documento cobre as etapas 1 e 2, a parte da etapa 3 que já foi resolvida pela mimic-code e o ambiente de desenvolvimento montado para isso.
 
@@ -198,7 +198,7 @@ Resultado na base carregada: **41.296 estadias em UTI atendem Sepsis-3**, de 31.
 A contrapartida é que **as decisões da mimic-code passam a fazer parte da metodologia**. É preciso conhecer as hipóteses de cada conceito usado e citá-las no texto.
 
 ### 4.5. Como a mimic-code define Sepsis-3
-A tabela `sepsis3` cruza a **suspeita de infecção** (antibiótico e coleta de cultura próximos no tempo) com o **SOFA ≥ 2** entre 48h antes e 24h depois da suspeita, assumindo o SOFA basal como zero, e guarda uma linha por estadia de UTI. A construção, as colunas e as limitações estão no [documento 03](03_variaveis_alvo_e_escores.md) (seção 3). O projeto acabou usando uma variante mais restrita da suspeita de infecção, criada a partir da mesma lógica ([documento 04](04_coortes_e_rotulos.md), seção 3.2).
+A tabela `sepsis3` cruza a **suspeita de infecção** (antibiótico e coleta de cultura próximos no tempo) com o **SOFA ≥ 2** entre 48h antes e 24h depois da suspeita, assumindo o SOFA basal como zero, e guarda uma linha por estadia de UTI. A construção, as colunas e as limitações estão no [documento 03](03_variaveis_alvo_e_escores.md) (seção 3). O projeto usa uma variante mais restrita da suspeita de infecção, criada a partir da mesma lógica ([documento 04](04_definicao_da_sepse.md), seção 2).
 
 ### 4.6. Tabelas úteis para o projeto
 
@@ -379,11 +379,11 @@ Pelo termo de uso da PhysioNet, **nenhum dado de paciente pode ir para o reposit
 ## 6. Observações sobre a base para as próximas etapas
 - **Só adultos:** a MIMIC-IV só inclui pacientes com 18 anos ou mais (`anchor_age` mínimo = 18), então o critério de idade da coorte já é atendido pela própria base. Ainda assim, vale aplicar o filtro explicitamente para deixar a metodologia clara.
 - **Várias estadias por paciente:** 94.458 estadias para 65.366 pacientes. Ao dividir treino e teste, separar **por paciente** (`subject_id`) para evitar vazamento de dados.
-- **Prevalência alta de sepse (~44%):** consequência da definição sensível da mimic-code (seção 4.5). Com a definição adotada no projeto, cai para 26,7% ([documento 04](04_coortes_e_rotulos.md), seção 3.2).
+- **Prevalência alta de sepse (~44%):** consequência da definição sensível da mimic-code (seção 4.5). Com a definição adotada no projeto, cai para 26,7% ([documento 04](04_definicao_da_sepse.md), seção 2).
 - **Datas deslocadas:** dá para calcular intervalos dentro de um paciente, mas não para comparar datas entre pacientes nem inferir sazonalidade.
 
 ## 7. Próximas etapas
-O pré-processamento continua nos documentos [02](02_exploracao_das_tabelas.md) (exploração das tabelas e vazamentos de dados), [03](03_variaveis_alvo_e_escores.md) (escores e variáveis alvo) e [04](04_coortes_e_rotulos.md) (coortes, rótulos e o quadro de decisões).
+O pré-processamento continua nos documentos [02](02_exploracao_das_tabelas.md) (exploração das tabelas e vazamentos de dados) e [03](03_variaveis_alvo_e_escores.md) (escores e variáveis alvo). A sequência completa e o quadro de decisões estão no [documento 00](00_visao_geral.md).
 
 ## Referências citadas
 - Johnson, A. E. W., Stone, D. J., Celi, L. A., Pollard, T. J. (2018). The MIMIC Code Repository: enabling reproducibility in critical care research. *Journal of the American Medical Informatics Association*, 25(1):32–39.

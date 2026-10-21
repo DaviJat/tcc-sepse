@@ -1,6 +1,6 @@
 # Resultado 01: linha de base do modelo de choque séptico, só com sinais vitais
 
-> Primeira execução do notebook [`05_modelos_choque.ipynb`](../../notebooks/05_modelos_choque.ipynb), em 15/10/2026. O cenário completo do modelo, com cada decisão sobre a base, está no [documento 05](../05_cenario_do_modelo.md).
+> Primeira execução do notebook `05_modelos_choque.ipynb`, em 15/10/2026, no desenho anterior à reestruturação: **um exemplo por estadia**, com o choque previsto só entre as sepses ([documento 06](../06_janelas_e_rotulos.md), seção 2.1). O notebook está na branch `backup-antes-da-reestruturacao`. Os resultados desse desenho estão resumidos no [documento 08](../08_modelagem_e_avaliacao.md), seção 7.
 >
 > Todos os números são **agregados** da MIMIC-IV v3.1 e vêm da **validação cruzada no treino**. O conjunto de teste **não foi usado**.
 
