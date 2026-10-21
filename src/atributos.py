@@ -1,59 +1,26 @@
-"""Resumos das medições na janela de observação, compartilhados pelos notebooks de atributos."""
+"""Atributos das janelas deslizantes: os resumos de cada variável nas horas antes de cada momento da predição.
+
+A janela da hora `h` (horas desde a entrada na UTI) cobre as medições com horário em `[h − J, h)`.
+Em vez de cruzar cada janela com cada medição (cada medição entra em J janelas), as medições são
+agregadas por hora da estadia e os resumos saem de somas, mínimos e máximos **móveis** de J horas:
+
+- a medição com horário `x` (em horas desde a entrada) cai na faixa horária `k = floor(x) + 1`, que
+  cobre `[k − 1, k)`; a janela da hora `h` é a soma das faixas `h − J + 1` a `h`;
+- o número de medições, a média e a tendência saem das somas móveis de n, Σy, Σx, Σx² e Σxy; a
+  tendência é a inclinação da reta de mínimos quadrados, em unidades por hora;
+- o mínimo e o máximo saem do mínimo e do máximo móveis; o último valor é o da faixa mais recente
+  com medição, desde que ela ainda esteja na janela.
+
+Todas as estadias de uma parte ficam num único vetor por variável, com J faixas vazias entre uma
+estadia e a seguinte, para nenhuma janela misturar estadias.
+"""
 
 import numpy as np
 import pandas as pd
 
+from src.db import executar, sql
+
 RESUMOS = ["n", "media", "min", "max", "ultimo", "tendencia"]
-
-
-def resumir_janela(medicoes, janelas, variaveis):
-    """Transforma as medições de cada janela de observação em uma linha de atributos.
-
-    - medicoes: uma linha por medição, com `janela_id`, `horas` (horário em relação ao
-      t_pred, negativo: -3 = 3h antes) e uma coluna por variável (vazia quando aquela
-      variável não foi medida naquele horário);
-    - janelas: as janelas que precisam aparecer no resultado (coluna `janela_id`),
-      inclusive as que não têm nenhuma medição;
-    - variaveis: as colunas de `medicoes` a resumir.
-
-    Para cada variável, devolve as colunas `{variavel}_n` (número de medições, 0 se nenhuma),
-    `_media`, `_min`, `_max`, `_ultimo` (a medição mais próxima do t_pred) e `_tendencia`
-    (inclinação da reta de mínimos quadrados, em unidades por hora; vazia com menos de
-    2 medições ou com todas no mesmo horário).
-    """
-    resultado = janelas[["janela_id"]].drop_duplicates().set_index("janela_id")
-
-    for v in variaveis:
-        d = medicoes.loc[medicoes[v].notna(), ["janela_id", "horas", v]].sort_values(["janela_id", "horas"])
-        d = d.assign(x=d.horas, y=d[v].astype(float))
-        d = d.assign(xx=d.x * d.x, xy=d.x * d.y)
-
-        g = d.groupby("janela_id")
-        soma = g[["x", "y", "xx", "xy"]].sum()
-        n = g.size()
-        denominador = n * soma.xx - soma.x ** 2
-        tendencia = (n * soma.xy - soma.x * soma.y) / denominador.where((n >= 2) & (denominador > 1e-12))
-
-        resumo = pd.DataFrame({
-            f"{v}_n": n,
-            f"{v}_media": g.y.mean(),
-            f"{v}_min": g.y.min(),
-            f"{v}_max": g.y.max(),
-            f"{v}_ultimo": g.y.last(),
-            f"{v}_tendencia": tendencia,
-        })
-        resultado = resultado.join(resumo)
-        resultado[f"{v}_n"] = resultado[f"{v}_n"].fillna(0).astype(int)
-
-    return resultado.reset_index()
-
-
-def conferir_janela(medicoes, janela_h):
-    """Para a execução se alguma medição cair fora da janela [t_pred − janela_h, t_pred)."""
-    fora = medicoes[(medicoes.horas >= 0) | (medicoes.horas < -janela_h)]
-    assert fora.empty, f"{len(fora)} medições fora da janela de observação (vazamento ou recorte errado)"
-    return np.round(medicoes.horas.agg(["min", "max"]), 3).to_dict()
-
 
 # Faixas válidas de cada variável (decisão 15). Fora delas, a medição é descartada (vira ausente),
 # e não cortada no limite. Fontes: máximos e faixas de laboratório do ricu [van de Water et al. 2024];
@@ -98,19 +65,9 @@ LIMITES = {
     "lactato": (0.1, 30),        # Harutyunyan
 }
 
-
-def aplicar_limites(medicoes, variaveis):
-    """Descarta (troca por ausente) os valores fora das faixas de LIMITES e conta quantos saíram."""
-    medicoes = medicoes.copy()
-    removidos = {}
-    for v in variaveis:
-        minimo, maximo = LIMITES[v]
-        fora = medicoes[v].notna() & ((medicoes[v] < minimo) | (medicoes[v] > maximo))
-        removidos[v] = int(fora.sum())
-        medicoes.loc[fora, v] = np.nan
-    total = medicoes[variaveis].notna().sum() + pd.Series(removidos)
-    return medicoes, pd.DataFrame({"medições": total, "removidas": pd.Series(removidos)})
-
+# Sinais vitais: coluna da mimiciv_derived.vitalsign -> nome no projeto (o Glasgow vem da gcs)
+VITAIS = {"heart_rate": "fc", "sbp": "pas", "dbp": "pad", "mbp": "pam", "resp_rate": "fr",
+          "temperature": "temp", "spo2": "spo2"}
 
 # Exames de laboratório: tabela da mimic-code -> {coluna da tabela: nome no projeto}
 EXAMES = {
@@ -122,30 +79,354 @@ EXAMES = {
     "enzyme": {"bilirubin_total": "bilirrubina", "alt": "alt", "ast": "ast"},
 }
 
+# Gasometria (mimiciv_derived.bg): as três primeiras de qualquer amostra; PaO2, PaCO2 e P/F só da arterial
+GASOMETRIA = {"ph": "ph", "baseexcess": "excesso_base", "lactate": "lactato"}
+GASOMETRIA_ARTERIAL = {"po2": "pao2", "pco2": "paco2", "pao2fio2ratio": "pao2_fio2"}
 
-def consultar_exames(sql, tabela_janelas, tabela, colunas, horas_antes):
-    """Exames de uma tabela da mimic-code cujo **resultado** saiu antes do t_pred (decisão 13).
+# UTI de entrada -> indicador
+UTIS = {
+    "Medical Intensive Care Unit (MICU)": "uti_clinica",
+    "Surgical Intensive Care Unit (SICU)": "uti_cirurgica",
+    "Medical/Surgical Intensive Care Unit (MICU/SICU)": "uti_clinica_cirurgica",
+    "Cardiac Vascular Intensive Care Unit (CVICU)": "uti_cardiovascular",
+    "Coronary Care Unit (CCU)": "uti_coronariana",
+    "Trauma SICU (TSICU)": "uti_trauma",
+}
 
-    A coleta (`charttime`) precisa estar nas `horas_antes` anteriores ao t_pred, e o resultado
-    (o maior `storetime` da amostra na `labevents`, ligado pelo `specimen_id`) precisa ter saído
-    antes do t_pred. A coluna `horas` é o horário do resultado em relação ao t_pred.
+BLOCOS = ["vitais", "exames", "urina", "sofa", "demografia", "tratamentos"]
+
+
+def aplicar_limites(medicoes, variaveis):
+    """Descarta (troca por ausente) os valores fora das faixas de LIMITES e conta quantos saíram."""
+    medicoes = medicoes.copy()
+    removidos = {}
+    for v in variaveis:
+        minimo, maximo = LIMITES[v]
+        fora = medicoes[v].notna() & ((medicoes[v] < minimo) | (medicoes[v] > maximo))
+        removidos[v] = int(fora.sum())
+        medicoes.loc[fora, v] = np.nan
+    return medicoes, removidos
+
+
+class GradeMovel:
+    """Posição de cada janela e de cada faixa horária no vetor único de uma parte das estadias.
+
+    `grade` tem `stay_id` e `hora`, com as horas de cada estadia contíguas e em ordem crescente.
     """
-    selecao = ", ".join(f"x.{c} AS {n}" for c, n in colunas.items())
-    return sql(f"""
-        WITH ex AS (
-            SELECT j.janela_id, j.t_pred, x.specimen_id, {selecao}
-            FROM {tabela_janelas} j
-            JOIN mimiciv_derived.{tabela} x
-              ON x.hadm_id = j.hadm_id
-             AND x.charttime >= j.t_pred - make_interval(hours => :horas)
-             AND x.charttime <  j.t_pred
-        ), resultado AS (
-            SELECT specimen_id, max(storetime) AS storetime
-            FROM mimiciv_hosp.labevents
-            WHERE specimen_id IN (SELECT specimen_id FROM ex)
-            GROUP BY specimen_id
-        )
-        SELECT ex.janela_id, extract(epoch FROM r.storetime - ex.t_pred) / 3600 AS horas, {", ".join(colunas.values())}
-        FROM ex JOIN resultado r USING (specimen_id)
-        WHERE r.storetime < ex.t_pred
-    """, horas=horas_antes)
+
+    def __init__(self, grade, janela_h):
+        self.janela_h = janela_h
+        limites = grade.groupby("stay_id", sort=False).hora.agg(["min", "max"])
+        self.inicio = limites["min"] - janela_h + 1           # primeira faixa usada por alguma janela
+        self.fim = limites["max"]                             # última faixa usada
+        tamanho = self.fim - self.inicio + 1 + janela_h       # + J faixas vazias de separação
+        self.base = pd.Series(np.concatenate([[0], np.cumsum(tamanho.to_numpy())[:-1]]), index=limites.index)
+        self.total = int(tamanho.sum())
+        self.pos_grade = self.posicao(grade.stay_id, grade.hora.to_numpy())
+
+    def posicao(self, stay_id, faixa):
+        i = self.base.index.get_indexer(pd.Series(stay_id).to_numpy())
+        return self.base.to_numpy()[i] + (np.asarray(faixa) - self.inicio.to_numpy()[i])
+
+    def faixas(self, stay_id, x):
+        """Posição das medições com horário `x` e a máscara das que caem em alguma janela."""
+        i = self.base.index.get_indexer(pd.Series(stay_id).to_numpy())
+        k = np.floor(np.asarray(x, dtype=float)).astype(np.int64) + 1
+        inicio, fim = self.inicio.to_numpy()[i], self.fim.to_numpy()[i]
+        ok = (i >= 0) & (k >= inicio) & (k <= fim)
+        pos = np.where(ok, self.base.to_numpy()[i] + (k - inicio), -1)
+        return pos, ok
+
+    def soma(self, valores_por_faixa):
+        return pd.Series(valores_por_faixa).rolling(self.janela_h, min_periods=1).sum().to_numpy()[self.pos_grade]
+
+    def minimo(self, valores_por_faixa):
+        return pd.Series(valores_por_faixa).rolling(self.janela_h, min_periods=1).min().to_numpy()[self.pos_grade]
+
+    def maximo(self, valores_por_faixa):
+        return pd.Series(valores_por_faixa).rolling(self.janela_h, min_periods=1).max().to_numpy()[self.pos_grade]
+
+    def ultimo(self, valores_por_faixa):
+        return pd.Series(valores_por_faixa).ffill(limit=self.janela_h - 1).to_numpy()[self.pos_grade]
+
+
+def resumir_movel(medicoes, grade_movel, variaveis):
+    """Os seis resumos de cada variável em cada janela da grade.
+
+    `medicoes` tem `stay_id`, `x` (horário em horas desde a entrada da estadia) e uma coluna por
+    variável. Devolve `{variavel}_n` (0 sem medição), `_media`, `_min`, `_max`, `_ultimo` (a medição
+    mais recente da janela) e `_tendencia` (vazia com menos de 2 medições ou todas no mesmo horário).
+    """
+    g = grade_movel
+    resultado = {}
+    for v in variaveis:
+        d = medicoes.loc[medicoes[v].notna(), ["stay_id", "x", v]]
+        pos, ok = g.faixas(d.stay_id, d.x)
+        pos, x, y = pos[ok], d.x.to_numpy(dtype=float)[ok], d[v].to_numpy(dtype=float)[ok]
+
+        def por_faixa(pesos=None):
+            return np.bincount(pos, weights=pesos, minlength=g.total).astype(float)
+
+        n, sx, sy, sxx, sxy = (g.soma(por_faixa(p)) for p in (None, x, y, x * x, x * y))
+        minimo = np.full(g.total, np.nan)
+        maximo = np.full(g.total, np.nan)
+        if len(pos):
+            menor = np.full(g.total, np.inf)
+            np.minimum.at(menor, pos, y)
+            maior = np.full(g.total, -np.inf)
+            np.maximum.at(maior, pos, y)
+            minimo = np.where(np.isfinite(menor), menor, np.nan)
+            maximo = np.where(np.isfinite(maior), maior, np.nan)
+        # O último valor de cada faixa: a medição de maior horário dentro dela
+        ordem = np.lexsort((x, pos))
+        ultima = np.r_[pos[ordem][1:] != pos[ordem][:-1], True] if len(pos) else np.array([], dtype=bool)
+        ultimo = np.full(g.total, np.nan)
+        ultimo[pos[ordem][ultima]] = y[ordem][ultima]
+
+        denominador = n * sxx - sx ** 2
+        valida = (n >= 2) & (denominador > 1e-9 * np.maximum(n * sxx, 1))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            resultado[f"{v}_n"] = n
+            resultado[f"{v}_media"] = np.where(n > 0, sy / n, np.nan)
+            resultado[f"{v}_min"] = g.minimo(minimo)
+            resultado[f"{v}_max"] = g.maximo(maximo)
+            resultado[f"{v}_ultimo"] = g.ultimo(ultimo)
+            resultado[f"{v}_tendencia"] = np.where(valida, (n * sxy - sx * sy) / denominador, np.nan)
+    return pd.DataFrame(resultado).astype("float32")
+
+
+def _horas(serie, intime):
+    return ((serie - intime) / pd.Timedelta(hours=1)).to_numpy(dtype=float)
+
+
+def _com_horas(tabela, estadias, coluna_tempo, chave="stay_id"):
+    """Junta as estadias da parte e calcula `x`, o horário em horas desde a entrada de cada estadia."""
+    t = tabela.merge(estadias[[chave, "stay_id", "intime"]] if chave != "stay_id" else estadias[["stay_id", "intime"]],
+                     on=chave)
+    t["x"] = _horas(t[coluna_tempo], t.intime)
+    return t
+
+
+def bloco_vitais(estadias, grade_movel):
+    """Sinais vitais (vitalsign) e Glasgow (gcs), na janela de J horas."""
+    ids = estadias.stay_id.tolist()
+    colunas = ", ".join(f"{c}::float AS {n}" for c, n in VITAIS.items())
+    vitais = sql(f"SELECT stay_id, charttime, {colunas} FROM mimiciv_derived.vitalsign WHERE stay_id = ANY(:ids)",
+                 ids=ids)
+    gcs = sql("SELECT stay_id, charttime, gcs::float AS gcs FROM mimiciv_derived.gcs WHERE stay_id = ANY(:ids)",
+              ids=ids)
+    # Pressão diastólica maior ou igual à sistólica na mesma medição: as duas são artefato
+    invertida = vitais["pad"] >= vitais["pas"]
+    vitais.loc[invertida, ["pas", "pad"]] = np.nan
+    medicoes = pd.concat([_com_horas(vitais, estadias, "charttime"), _com_horas(gcs, estadias, "charttime")])
+    variaveis = list(VITAIS.values()) + ["gcs"]
+    medicoes, removidos = aplicar_limites(medicoes, variaveis)
+    removidos["pas/pad invertidas"] = int(invertida.sum())
+    return resumir_movel(medicoes, grade_movel, variaveis), removidos
+
+
+def criar_tabela_resultado_exames():
+    """Cria, uma vez só, a tabela com o horário do resultado de cada amostra de laboratório (decisão 13).
+
+    O horário do resultado é o maior `storetime` da amostra (`specimen_id`) na `labevents`, só para
+    as internações com passagem pela UTI. A consulta lê a `labevents` inteira e leva alguns minutos.
+    """
+    executar("""
+        CREATE SCHEMA IF NOT EXISTS tcc;
+        CREATE TABLE IF NOT EXISTS tcc.resultado_exames AS
+        SELECT specimen_id, MAX(storetime) AS storetime
+        FROM mimiciv_hosp.labevents
+        WHERE storetime IS NOT NULL
+          AND hadm_id IN (SELECT hadm_id FROM mimiciv_icu.icustays)
+        GROUP BY specimen_id;
+        CREATE INDEX IF NOT EXISTS resultado_exames_specimen ON tcc.resultado_exames (specimen_id);
+    """)
+    return "tcc.resultado_exames"
+
+
+def bloco_exames(estadias, grade, janela_h):
+    """Exames de laboratório pelo horário do resultado (decisão 13) e gasometria pela coleta, em `janela_h` horas.
+
+    Os exames se ligam à estadia pela internação (`hadm_id`), então entram também os colhidos antes
+    da UTI na mesma internação; a gasometria se liga pelo paciente e pelo horário.
+    """
+    hadms = estadias.hadm_id.unique().tolist()
+    medicoes, variaveis = [], []
+    for tabela, colunas in EXAMES.items():
+        selecao = ", ".join(f"x.{c}::float AS {n}" for c, n in colunas.items())
+        exames = sql(f"""
+            SELECT x.hadm_id, r.storetime, {selecao}
+            FROM mimiciv_derived.{tabela} x
+            JOIN tcc.resultado_exames r USING (specimen_id)
+            WHERE x.hadm_id = ANY(:hadms)
+        """, hadms=hadms)
+        medicoes.append(_com_horas(exames, estadias, "storetime", chave="hadm_id"))
+        variaveis += list(colunas.values())
+
+    sujeitos = estadias.subject_id.unique().tolist()
+    selecao = ", ".join([f"{c}::float AS {n}" for c, n in GASOMETRIA.items()]
+                        + [f"CASE WHEN specimen = 'ART.' THEN {c}::float END AS {n}" for c, n in GASOMETRIA_ARTERIAL.items()])
+    gasometria = sql(f"SELECT subject_id, charttime, {selecao} FROM mimiciv_derived.bg WHERE subject_id = ANY(:sujeitos)",
+                     sujeitos=sujeitos)
+    medicoes.append(_com_horas(gasometria, estadias, "charttime", chave="subject_id"))
+    variaveis += list(GASOMETRIA.values()) + list(GASOMETRIA_ARTERIAL.values())
+
+    medicoes = pd.concat(medicoes, ignore_index=True)
+    medicoes, removidos = aplicar_limites(medicoes, variaveis)
+    return resumir_movel(medicoes, GradeMovel(grade, janela_h), variaveis), removidos
+
+
+def _peso_no_tpred(estadias, grade):
+    """O último peso registrado até o momento da predição (pesos fora de 25 a 300 kg viram ausentes)."""
+    pesos = sql("""SELECT stay_id, starttime, weight::float AS peso FROM mimiciv_derived.weight_durations
+                   WHERE stay_id = ANY(:ids) AND weight IS NOT NULL""", ids=estadias.stay_id.tolist())
+    pesos = _com_horas(pesos, estadias, "starttime").sort_values("x")
+    pesos.loc[(pesos.peso < 25) | (pesos.peso > 300), "peso"] = np.nan
+    pesos = pesos.dropna(subset=["peso"])
+    alvo = pd.DataFrame({"stay_id": grade.stay_id.to_numpy(), "x": grade.hora.to_numpy(dtype=float),
+                         "ordem": np.arange(len(grade))}).sort_values("x")
+    junto = pd.merge_asof(alvo, pesos[["stay_id", "x", "peso"]], on="x", by="stay_id", direction="backward")
+    return junto.sort_values("ordem").peso.to_numpy()
+
+
+def bloco_urina(estadias, grade_movel, peso):
+    """Diurese somada na janela: total (mL), número de registros, mL/h e mL/kg/h."""
+    urina = sql("""SELECT stay_id, charttime, urineoutput::float AS volume FROM mimiciv_derived.urine_output
+                   WHERE stay_id = ANY(:ids)""", ids=estadias.stay_id.tolist())
+    negativos = int((urina.volume < 0).sum())
+    urina = _com_horas(urina[urina.volume >= 0], estadias, "charttime")
+    g = grade_movel
+    pos, ok = g.faixas(urina.stay_id, urina.x)
+    n = g.soma(np.bincount(pos[ok], minlength=g.total).astype(float))
+    total = g.soma(np.bincount(pos[ok], weights=urina.volume.to_numpy()[ok], minlength=g.total))
+    ml = np.where(n > 0, total, np.nan)
+    resultado = pd.DataFrame({
+        "diurese_ml": ml,
+        "diurese_n": n,
+        "diurese_ml_h": ml / g.janela_h,
+        "diurese_ml_kg_h": ml / g.janela_h / peso,
+    })
+    return resultado.astype("float32"), {"volumes negativos": negativos}
+
+
+COMPONENTES_SOFA = {"respiration_24hours": "sofa_respiratorio", "coagulation_24hours": "sofa_coagulacao",
+                    "liver_24hours": "sofa_hepatico", "cardiovascular_24hours": "sofa_cardiovascular",
+                    "cns_24hours": "sofa_neurologico", "renal_24hours": "sofa_renal", "sofa_24hours": "sofa_total"}
+
+
+def bloco_sofa(estadias, grade):
+    """O SOFA da última hora completa antes do momento da predição e a variação em 12h."""
+    colunas = ", ".join(f"{c}::float AS {n}" for c, n in COMPONENTES_SOFA.items())
+    sofa = sql(f"SELECT stay_id, endtime, {colunas} FROM mimiciv_derived.sofa WHERE stay_id = ANY(:ids)",
+               ids=estadias.stay_id.tolist())
+    sofa = _com_horas(sofa, estadias, "endtime").sort_values("x")
+    nomes = list(COMPONENTES_SOFA.values())
+
+    def no_momento(deslocamento):
+        alvo = pd.DataFrame({"stay_id": grade.stay_id.to_numpy(), "x": grade.hora.to_numpy(dtype=float) - deslocamento,
+                             "ordem": np.arange(len(grade))}).sort_values("x")
+        junto = pd.merge_asof(alvo, sofa[["stay_id", "x"] + nomes], on="x", by="stay_id", direction="backward")
+        return junto.sort_values("ordem")[nomes].reset_index(drop=True)
+
+    agora, antes = no_momento(0), no_momento(12)
+    resultado = agora.copy()
+    resultado["sofa_sem_cardio"] = agora.sofa_total - agora.sofa_cardiovascular
+    resultado["sofa_total_variacao"] = agora.sofa_total - antes.sofa_total
+    resultado["sofa_sem_cardio_variacao"] = resultado.sofa_sem_cardio - (antes.sofa_total - antes.sofa_cardiovascular)
+    return resultado.astype("float32"), {}
+
+
+def bloco_demografia(estadias, grade, peso):
+    """Idade, sexo, tempo de internação antes da UTI, UTI de entrada, peso e horas desde a entrada na UTI."""
+    detalhe = sql("""SELECT stay_id, admission_age::float AS idade, (gender = 'M')::int AS sexo_masculino,
+                            GREATEST(EXTRACT(EPOCH FROM icu_intime - admittime) / 3600, 0) AS horas_hospital_antes_uti
+                     FROM mimiciv_derived.icustay_detail WHERE stay_id = ANY(:ids)""", ids=estadias.stay_id.tolist())
+    por_estadia = estadias[["stay_id", "first_careunit"]].merge(detalhe, on="stay_id", how="left")
+    for unidade, nome in UTIS.items():
+        por_estadia[nome] = (por_estadia.first_careunit == unidade).astype(int)
+    por_estadia["uti_neurologica"] = por_estadia.first_careunit.str.contains("Neuro", na=False).astype(int)
+    por_estadia["uti_outras"] = 1 - por_estadia[list(UTIS.values()) + ["uti_neurologica"]].sum(axis=1).clip(upper=1)
+    colunas = ["idade", "sexo_masculino", "horas_hospital_antes_uti"] + list(UTIS.values()) + ["uti_neurologica", "uti_outras"]
+    resultado = grade[["stay_id"]].merge(por_estadia[["stay_id"] + colunas], on="stay_id", how="left")[colunas]
+    resultado["peso"] = peso
+    resultado["horas_na_uti"] = grade.hora.to_numpy(dtype=float)
+    return resultado.astype("float32"), {}
+
+
+def _intervalos_por_faixa(intervalos, grade_movel):
+    """Expande períodos (início e fim em horas desde a entrada) nas faixas horárias que eles cobrem.
+
+    Devolve, por faixa, as horas cobertas e o maior valor (dose) entre os períodos da faixa, e a marca
+    "em uso" em cada hora inteira `h` coberta por algum período (início <= h < fim).
+    """
+    g = grade_movel
+    horas = np.zeros(g.total)
+    maior = np.full(g.total, -np.inf)
+    em_uso = np.zeros(g.total, dtype=bool)
+    if len(intervalos):
+        ini, fim = intervalos.x_ini.to_numpy(), intervalos.x_fim.to_numpy()
+        primeiro, ultimo = np.floor(ini).astype(np.int64) + 1, np.ceil(fim).astype(np.int64)
+        n = np.maximum(ultimo - primeiro + 1, 0)
+        linha = np.repeat(np.arange(len(intervalos)), n)
+        k = np.repeat(primeiro, n) + (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n))
+        cobertas = np.minimum(fim[linha], k) - np.maximum(ini[linha], k - 1)
+        pos, ok = g.faixas(intervalos.stay_id.to_numpy()[linha], k - 0.5)
+        np.add.at(horas, pos[ok], np.clip(cobertas[ok], 0, 1))
+        np.maximum.at(maior, pos[ok], intervalos.valor.to_numpy()[linha][ok])
+        # Hora inteira h em uso: o período cobre o instante h, ou seja, a faixa h + 1 começa dentro dele
+        no_inicio = (k - 1 >= ini[linha]) & (k - 1 < fim[linha])
+        pos_h, ok_h = g.faixas(intervalos.stay_id.to_numpy()[linha], k - 1.5)
+        em_uso[pos_h[ok_h & no_inicio]] = True
+    return horas, np.where(np.isfinite(maior), maior, np.nan), em_uso
+
+
+def bloco_tratamentos(estadias, grade_movel):
+    """Ventilação invasiva, suporte não invasivo e vasopressor na janela e no momento da predição."""
+    ids = estadias.stay_id.tolist()
+    ventilacao = _com_horas(sql("""SELECT stay_id, starttime, endtime, ventilation_status FROM mimiciv_derived.ventilation
+                                   WHERE stay_id = ANY(:ids)""", ids=ids), estadias, "starttime")
+    ventilacao["x_ini"], ventilacao["x_fim"] = ventilacao.x, _horas(ventilacao.endtime, ventilacao.intime)
+    vasopressor = _com_horas(sql("""SELECT stay_id, starttime, endtime, norepinephrine_equivalent_dose::float AS valor
+                                    FROM mimiciv_derived.norepinephrine_equivalent_dose WHERE stay_id = ANY(:ids)""",
+                                 ids=ids), estadias, "starttime")
+    vasopressor["x_ini"], vasopressor["x_fim"] = vasopressor.x, _horas(vasopressor.endtime, vasopressor.intime)
+
+    g = grade_movel
+    vm = ventilacao[ventilacao.ventilation_status.isin(["InvasiveVent", "Tracheostomy"])].assign(valor=1.0)
+    vni = ventilacao[ventilacao.ventilation_status.isin(["NonInvasiveVent", "HFNC"])].assign(valor=1.0)
+    vm_horas, _, vm_uso = _intervalos_por_faixa(vm, g)
+    vni_horas, _, _ = _intervalos_por_faixa(vni, g)
+    vaso_horas, vaso_dose, vaso_uso = _intervalos_por_faixa(vasopressor, g)
+    resultado = pd.DataFrame({
+        "vm_no_tpred": vm_uso[g.pos_grade].astype(float),
+        "vm_horas": np.minimum(g.soma(vm_horas), g.janela_h),
+        "vni_ou_cateter_alto_fluxo": (g.soma(vni_horas) > 0).astype(float),
+        "vasopressor_no_tpred": vaso_uso[g.pos_grade].astype(float),
+        "vasopressor_horas": np.minimum(g.soma(vaso_horas), g.janela_h),
+        "vasopressor_dose_max": np.nan_to_num(g.maximo(vaso_dose), nan=0.0),
+    })
+    return resultado.astype("float32"), {}
+
+
+def calcular_atributos(estadias, grade, janela_h, janela_exames_h):
+    """Todos os blocos de atributos para as janelas de uma parte das estadias.
+
+    `estadias` tem `stay_id`, `hadm_id`, `subject_id`, `intime` e `first_careunit`; `grade` tem
+    `stay_id` e `hora`, com as horas de cada estadia contíguas. Devolve os atributos (uma linha por
+    janela, na ordem da grade, com `stay_id` e `hora`) e as medições descartadas em cada bloco.
+    """
+    grade = grade.reset_index(drop=True)
+    g = GradeMovel(grade, janela_h)
+    peso = _peso_no_tpred(estadias, grade)
+    partes, removidos = [grade[["stay_id", "hora"]]], {}
+    for nome, (atributos, descartes) in {
+        "vitais": bloco_vitais(estadias, g),
+        "exames": bloco_exames(estadias, grade, janela_exames_h),
+        "urina": bloco_urina(estadias, g, peso),
+        "sofa": bloco_sofa(estadias, grade),
+        "demografia": bloco_demografia(estadias, grade, peso),
+        "tratamentos": bloco_tratamentos(estadias, g),
+    }.items():
+        partes.append(atributos.add_prefix(f"{nome}__"))
+        removidos[nome] = descartes
+    return pd.concat(partes, axis=1), removidos

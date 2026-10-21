@@ -1,4 +1,9 @@
-"""Divisão por paciente, modelos de referência e métricas, compartilhados pelos notebooks de modelagem."""
+"""Divisão por paciente, leitura das janelas, modelos, métricas e avaliação por estadia.
+
+Nas janelas deslizantes, o treino usa todas as janelas positivas e uma fração sorteada das negativas
+(o sorteio é uniforme, então não muda a distribuição das horas). Para as métricas continuarem valendo
+para a proporção real de positivos, cada negativa sorteada recebe o peso 1 / fração.
+"""
 
 import numpy as np
 import pandas as pd
@@ -52,9 +57,10 @@ def criar_modelos(semente):
     }
 
 
-def metricas(rotulo, escore):
-    """AUPRC (métrica principal) e AUROC de um escore contínuo."""
-    return {"AUPRC": average_precision_score(rotulo, escore), "AUROC": roc_auc_score(rotulo, escore)}
+def metricas(rotulo, escore, pesos=None):
+    """AUPRC (métrica principal) e AUROC de um escore contínuo, com o peso de cada janela."""
+    return {"AUPRC": average_precision_score(rotulo, escore, sample_weight=pesos),
+            "AUROC": roc_auc_score(rotulo, escore, sample_weight=pesos)}
 
 
 def limiar_para_sensibilidade(rotulo, escore, sensibilidade):
@@ -64,32 +70,35 @@ def limiar_para_sensibilidade(rotulo, escore, sensibilidade):
     return positivos[k - 1]
 
 
-def sensibilidade_especificidade(rotulo, escore, limiar):
-    """Sensibilidade, especificidade e valor preditivo positivo com o limiar dado."""
+def sensibilidade_especificidade(rotulo, escore, limiar, pesos=None):
+    """Sensibilidade, especificidade e valor preditivo positivo por janela, com o limiar dado."""
     rotulo = np.asarray(rotulo)
+    pesos = np.ones(len(rotulo)) if pesos is None else np.asarray(pesos)
     alerta = np.asarray(escore) >= limiar
-    vp = (alerta & (rotulo == 1)).sum()
+    vp = pesos[alerta & (rotulo == 1)].sum()
+    fp = pesos[alerta & (rotulo == 0)].sum()
     return {
-        "sensibilidade": vp / (rotulo == 1).sum(),
-        "especificidade": (~alerta & (rotulo == 0)).sum() / (rotulo == 0).sum(),
-        "VPP": vp / alerta.sum() if alerta.sum() else np.nan,
+        "sensibilidade": vp / pesos[rotulo == 1].sum(),
+        "especificidade": pesos[~alerta & (rotulo == 0)].sum() / pesos[rotulo == 0].sum(),
+        "VPP": vp / (vp + fp) if vp + fp else np.nan,
     }
 
 
-def bootstrap_por_paciente(rotulo, escore, paciente, funcao, n=1000, semente=0):
+def bootstrap_por_paciente(rotulo, escore, paciente, funcao, n=200, semente=0):
     """Intervalo de confiança de 95% por bootstrap, sorteando pacientes com reposição.
 
-    `funcao(rotulo, escore)` devolve um dicionário de métricas. Sorteia pacientes, e não
-    linhas, porque as estadias de um paciente não são independentes.
+    `funcao(rotulo, escore)` devolve um dicionário de métricas. Sorteia pacientes, e não janelas,
+    porque as janelas de um paciente não são independentes.
     """
     rotulo, escore, paciente = map(np.asarray, (rotulo, escore, paciente))
     rng = np.random.default_rng(semente)
-    pacientes, inverso = np.unique(paciente, return_inverse=True)
-    linhas = [np.flatnonzero(inverso == i) for i in range(len(pacientes))]
+    ordem = np.argsort(paciente, kind="stable")
+    _, inicio, tamanho = np.unique(paciente[ordem], return_index=True, return_counts=True)
 
     amostras = []
     for _ in range(n):
-        indices = np.concatenate([linhas[i] for i in rng.integers(0, len(pacientes), len(pacientes))])
+        sorteados = rng.integers(0, len(inicio), len(inicio))
+        indices = ordem[np.concatenate([np.arange(inicio[i], inicio[i] + tamanho[i]) for i in sorteados])]
         if rotulo[indices].min() == rotulo[indices].max():
             continue
         amostras.append(funcao(rotulo[indices], escore[indices]))
@@ -118,20 +127,25 @@ def valores_shap(modelo, X):
     return valores[:, :, 1] if valores.ndim == 3 else valores
 
 
-def validacao_cruzada(modelo, X, y, partes):
-    """Predição fora da parte (out-of-fold) de cada exemplo e as métricas de cada parte."""
+def validacao_cruzada(modelo, X, y, partes, pesos=None):
+    """Predição fora da parte (out-of-fold) de cada janela e as métricas de cada parte.
+
+    O modelo é treinado sem pesos; os pesos (1 / fração nas negativas sorteadas) só entram nas
+    métricas, para elas valerem para a proporção real de positivos.
+    """
     from sklearn.base import clone
+    pesos = np.ones(len(y)) if pesos is None else np.asarray(pesos)
     oof = np.zeros(len(y))
     por_parte = []
     for k in np.unique(partes):
-        ajuste, validacao = partes != k, partes == k
-        m = clone(modelo).fit(X[ajuste], y[ajuste])
-        oof[validacao] = m.predict_proba(X[validacao])[:, 1]
-        por_parte.append({"parte": int(k), **metricas(y[validacao], oof[validacao])})
+        ajuste, validacao = np.flatnonzero(partes != k), np.flatnonzero(partes == k)
+        m = clone(modelo).fit(X.iloc[ajuste], y[ajuste])
+        oof[validacao] = m.predict_proba(X.iloc[validacao])[:, 1]
+        por_parte.append({"parte": int(k), **metricas(y[validacao], oof[validacao], pesos[validacao])})
     return oof, pd.DataFrame(por_parte)
 
 
-def selecionar_blocos(blocos, X, y, partes, semente, min_ganho=0.002):
+def selecionar_blocos(blocos, X, y, partes, semente, min_ganho=0.002, pesos=None):
     """Seleção progressiva (forward) de blocos de atributos pela AUPRC média da validação cruzada.
 
     Começa sem nenhum bloco e, a cada passo, acrescenta o bloco que mais aumenta a AUPRC de um
@@ -144,7 +158,7 @@ def selecionar_blocos(blocos, X, y, partes, semente, min_ganho=0.002):
         for bloco in [b for b in blocos if b not in escolhidos]:
             colunas = list(dict.fromkeys(c for b in escolhidos + [bloco] for c in blocos[b]))
             modelo = LGBMClassifier(random_state=semente, n_jobs=-1, verbose=-1)
-            _, por_parte = validacao_cruzada(modelo, X[colunas], y, partes)
+            _, por_parte = validacao_cruzada(modelo, X[colunas], y, partes, pesos)
             candidatos[bloco] = por_parte.AUPRC.mean()
             historico.append({"passo": len(escolhidos) + 1, "blocos": " + ".join(escolhidos + [bloco]),
                               "AUPRC": candidatos[bloco]})
@@ -170,8 +184,9 @@ def espacos_de_busca(semente):
              "logisticregression__class_weight": [None, "balanced"]},
         ),
         "Random Forest": (
-            RandomForestClassifier(n_estimators=300, random_state=semente, n_jobs=-1),
+            RandomForestClassifier(n_estimators=200, random_state=semente, n_jobs=-1),
             {"max_depth": [None, 6, 8, 12, 16],
+             "max_samples": [0.2, 0.4, None],
              "min_samples_leaf": randint(1, 50),
              "max_features": ["sqrt", 0.1, 0.2, 0.3],
              "class_weight": [None, "balanced_subsample"]},
@@ -199,18 +214,81 @@ def espacos_de_busca(semente):
     }
 
 
-def ajustar_hiperparametros(modelo, distribuicoes, X, y, partes, n_iter, semente):
-    """Busca aleatória de hiperparâmetros, com as partes por paciente e a AUPRC como critério.
+def ajustar_hiperparametros(modelo, distribuicoes, X, y, partes, n_iter, semente, pesos=None):
+    """Busca aleatória de hiperparâmetros, com as partes por paciente e a AUPRC (com pesos) como critério.
 
-    Devolve o modelo com os melhores hiperparâmetros (ainda sem treinar), os hiperparâmetros
-    e a tabela de todas as combinações testadas.
+    Sorteia `n_iter` combinações e avalia cada uma na validação cruzada. Devolve o modelo com os
+    melhores hiperparâmetros (ainda sem treinar), os hiperparâmetros e a tabela das combinações.
     """
     from sklearn.base import clone
-    from sklearn.model_selection import RandomizedSearchCV
-    divisoes = [(np.flatnonzero(partes != k), np.flatnonzero(partes == k)) for k in np.unique(partes)]
-    busca = RandomizedSearchCV(modelo, distribuicoes, n_iter=n_iter, scoring="average_precision",
-                               cv=divisoes, refit=False, random_state=semente, n_jobs=1)
-    busca.fit(X, y)
-    resultados = (pd.DataFrame(busca.cv_results_)
-                  .sort_values("rank_test_score")[["params", "mean_test_score", "std_test_score"]])
-    return clone(modelo).set_params(**busca.best_params_), busca.best_params_, resultados
+    from sklearn.model_selection import ParameterSampler
+    resultados = []
+    for parametros in ParameterSampler(distribuicoes, n_iter=n_iter, random_state=semente):
+        _, por_parte = validacao_cruzada(clone(modelo).set_params(**parametros), X, y, partes, pesos)
+        resultados.append({"params": parametros, "AUPRC média": por_parte.AUPRC.mean(),
+                           "desvio": por_parte.AUPRC.std(), "AUROC média": por_parte.AUROC.mean()})
+    resultados = pd.DataFrame(resultados).sort_values("AUPRC média", ascending=False).reset_index(drop=True)
+    melhores = resultados.params.iloc[0]
+    return clone(modelo).set_params(**melhores), melhores, resultados
+
+
+def carregar_amostra(arquivo_janelas, pasta_atributos, alvo, partes, fracao_negativos):
+    """As janelas de treino de um alvo: todas as positivas e a fração sorteada das negativas, com os atributos.
+
+    `alvo` é "sepse" ou "choque"; `partes` são as partes da divisão por paciente que entram. Usa a
+    coluna `sorteio` (um número uniforme fixo por janela): a negativa entra se `sorteio < fracao`.
+    Devolve as janelas com `stay_id`, `subject_id`, `hora`, `parte`, `rotulo`, `peso` e os atributos.
+    """
+    import pyarrow.parquet as pq
+    from pathlib import Path
+    janelas = pd.read_parquet(arquivo_janelas, columns=["stay_id", "subject_id", "hora", "parte", "sorteio",
+                                                        f"rotulo_{alvo}"]).rename(columns={f"rotulo_{alvo}": "rotulo"})
+    janelas = janelas[janelas.rotulo.notna() & janelas.parte.isin(partes)]
+    janelas = janelas[(janelas.rotulo == 1) | (janelas.sorteio < fracao_negativos)].copy()
+    janelas["rotulo"] = janelas.rotulo.astype(int)
+    janelas["peso"] = np.where(janelas.rotulo == 1, 1.0, 1.0 / fracao_negativos)
+    pedacos = []
+    for arquivo in sorted(Path(pasta_atributos).glob("parte_*.parquet")):
+        atributos = pq.read_table(arquivo).to_pandas()
+        pedacos.append(janelas.drop(columns="sorteio").merge(atributos, on=["stay_id", "hora"]))
+    return pd.concat(pedacos, ignore_index=True)
+
+
+def prever_janelas(modelo, colunas, pasta_atributos, chaves, tamanho_lote=200_000):
+    """Escore do modelo em todas as janelas de `chaves` (com `stay_id` e `hora`), lendo os atributos por partes."""
+    import pyarrow.parquet as pq
+    from pathlib import Path
+    pedacos = []
+    for arquivo in sorted(Path(pasta_atributos).glob("parte_*.parquet")):
+        atributos = pq.read_table(arquivo).to_pandas()
+        junto = chaves.merge(atributos, on=["stay_id", "hora"])
+        escore = np.concatenate([modelo.predict_proba(junto[colunas].iloc[i:i + tamanho_lote])[:, 1]
+                                 for i in range(0, len(junto), tamanho_lote)]) if len(junto) else np.array([])
+        pedacos.append(junto[chaves.columns.tolist()].assign(escore=escore))
+    return pd.concat(pedacos, ignore_index=True)
+
+
+def avaliar_por_estadia(predicoes, limiar):
+    """Métricas por estadia de um alerta que dispara quando o escore passa do limiar.
+
+    `predicoes` tem `stay_id`, `hora`, `rotulo`, `escore` e `horas_ate_evento` (o t0 do evento menos a
+    hora da janela; vazio nas estadias sem o evento). Nas estadias com o evento: a proporção com algum
+    alerta antes dele, com alerta dentro do horizonte e a antecedência do primeiro alerta. Nas estadias
+    sem o evento: a proporção com algum alerta e os alertas por dia de UTI avaliado.
+    """
+    p = predicoes.assign(alerta=predicoes.escore >= limiar)
+    com_evento = p.groupby("stay_id").rotulo.max() == 1
+    e = p[p.stay_id.isin(com_evento.index[com_evento])]
+    s = p[p.stay_id.isin(com_evento.index[~com_evento])]
+    primeiro = e[e.alerta].sort_values("hora").groupby("stay_id").horas_ate_evento.first()
+    return pd.Series({
+        "estadias com o evento": int(com_evento.sum()),
+        "com algum alerta antes do evento (%)": 100 * e.groupby("stay_id").alerta.any().mean(),
+        "com alerta dentro do horizonte (%)": 100 * e[e.rotulo == 1].groupby("stay_id").alerta.any().mean(),
+        "antecedência do primeiro alerta, mediana (h)": primeiro.median(),
+        "antecedência do primeiro alerta, percentil 25 (h)": primeiro.quantile(0.25),
+        "antecedência do primeiro alerta, percentil 75 (h)": primeiro.quantile(0.75),
+        "estadias sem o evento": int((~com_evento).sum()),
+        "sem o evento com algum alerta (%)": 100 * s.groupby("stay_id").alerta.any().mean(),
+        "alertas por dia, sem o evento": s.alerta.sum() / (len(s) / 24) if len(s) else np.nan,
+    })

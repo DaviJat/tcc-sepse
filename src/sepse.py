@@ -39,15 +39,15 @@ _FILTROS = {
 
 # Os passos comuns às duas tabelas: antibióticos, culturas, suspeita, cobertura do antibiótico e SOFA
 _CTES = """
-WITH ab_tbl AS (
-    SELECT abx.subject_id, abx.hadm_id, abx.stay_id, abx.antibiotic, abx.route,
+WITH {cte_proxima}ab_tbl AS (
+    SELECT abx.subject_id, abx.hadm_id, {stay_id_antibiotico} AS stay_id, abx.antibiotic, abx.route,
            abx.starttime AS antibiotic_time,
            DATE_TRUNC('day', abx.starttime) AS antibiotic_date,
            ROW_NUMBER() OVER (
                PARTITION BY abx.subject_id
                ORDER BY abx.starttime, abx.stoptime, abx.antibiotic, abx.hadm_id, abx.stay_id
            ) AS ab_id
-    FROM mimiciv_derived.antibiotic abx
+    FROM mimiciv_derived.antibiotic abx{juncao_proxima}
     WHERE {filtro_antibiotico}
 ), me AS (
     -- Uma linha por amostra enviada à microbiologia
@@ -182,10 +182,32 @@ WHERE {filtro_duracao};
 """
 
 
-def _criar(sql, tabela, definicao):
+# A estadia de cada antibiótico. Como na mimic-code, só conta o antibiótico iniciado durante a estadia
+# na UTI; com `ligar_pela_internacao`, o antibiótico iniciado antes da UTI (no pronto-socorro ou na
+# enfermaria) passa a contar para a próxima estadia de UTI da mesma internação, como na versão da
+# mimic-code para a MIMIC-III
+_LIGACAO = {
+    False: {"cte_proxima": "", "juncao_proxima": "", "stay_id_antibiotico": "abx.stay_id"},
+    True: {
+        # A próxima estadia de UTI da mesma internação, uma vez para cada par (internação, início do antibiótico)
+        "cte_proxima": """proxima AS (
+    SELECT DISTINCT ON (a.hadm_id, a.starttime) a.hadm_id, a.starttime, ie.stay_id
+    FROM (SELECT DISTINCT hadm_id, starttime FROM mimiciv_derived.antibiotic WHERE stay_id IS NULL) a
+    JOIN mimiciv_icu.icustays ie ON ie.hadm_id = a.hadm_id AND ie.intime > a.starttime
+    ORDER BY a.hadm_id, a.starttime, ie.intime
+), """,
+        "juncao_proxima": """
+    LEFT JOIN proxima ON abx.stay_id IS NULL AND proxima.hadm_id = abx.hadm_id AND proxima.starttime = abx.starttime""",
+        "stay_id_antibiotico": "COALESCE(abx.stay_id, proxima.stay_id)",
+    },
+}
+
+
+def _criar(sql, tabela, definicao, ligar_pela_internacao):
     filtros = _FILTROS[definicao]
     executar("CREATE SCHEMA IF NOT EXISTS tcc;" + sql.format(
         tabela=tabela,
+        **_LIGACAO[ligar_pela_internacao],
         filtro_antibiotico=filtros["antibiotico"],
         filtro_cultura=filtros["cultura"],
         filtro_duracao=filtros["duracao"],
@@ -194,18 +216,26 @@ def _criar(sql, tabela, definicao):
     return tabela
 
 
-def criar_tabela_sepse(definicao):
+def _nome(prefixo, definicao, ligar_pela_internacao):
+    return f"tcc.{prefixo}_{definicao}" + ("_internacao" if ligar_pela_internacao else "")
+
+
+def criar_tabela_sepse(definicao, ligar_pela_internacao=False):
     """Cria (ou recria) a tabela de sepse da definição escolhida e devolve o nome dela.
 
-    `definicao` é "physionet" (a principal) ou "mimic" (a da mimic-code).
+    `definicao` é "physionet" (a principal) ou "mimic" (a da mimic-code). Com
+    `ligar_pela_internacao=True`, o antibiótico iniciado antes da UTI conta para a próxima estadia
+    da mesma internação, e a tabela ganha o sufixo `_internacao`.
     """
-    return _criar(_SQL, f"tcc.sepsis3_{definicao}", definicao)
+    tabela = _nome("sepsis3", definicao, ligar_pela_internacao)
+    return _criar(_SQL, tabela, definicao, ligar_pela_internacao)
 
 
-def criar_tabela_suspeita(definicao):
+def criar_tabela_suspeita(definicao, ligar_pela_internacao=False):
     """Cria (ou recria) a tabela com todas as suspeitas de infecção da definição e devolve o nome dela.
 
     São os mesmos filtros da tabela de sepse (antibiótico iniciado na UTI, cultura, duração do
     antibiótico), sem exigir o SOFA >= 2: uma linha por antibiótico que caracterizou uma suspeita.
     """
-    return _criar(_SQL_SUSPEITA, f"tcc.suspeita_{definicao}", definicao)
+    tabela = _nome("suspeita", definicao, ligar_pela_internacao)
+    return _criar(_SQL_SUSPEITA, tabela, definicao, ligar_pela_internacao)
