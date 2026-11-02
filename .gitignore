@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Comentários e arquivos de texto
+*.txt
+
 # Dados locais e artefatos de banco
 /data/01_raw/*
 !/data/01_raw/.gitkeep
