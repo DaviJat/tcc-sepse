@@ -30,6 +30,7 @@ Cada etapa tem um notebook, que faz as análises e gera os gráficos, e um docum
 | Atributos | [05](../notebooks/05_atributos_das_janelas.ipynb) | [07](07_atributos.md) | O que o modelo sabe do paciente em cada janela? |
 | Modelos | [06](../notebooks/06_modelos_sepse.ipynb) e [07](../notebooks/07_modelos_choque.ipynb) | [08](08_modelagem_e_avaliacao.md) | Os modelos antecipam o evento melhor que os escores clínicos? |
 | Teste e melhorias | [08](../notebooks/08_avaliacao_no_teste.ipynb) e [09](../notebooks/09_melhorias.ipynb) | [09](09_resultados_revisao_e_melhorias.md) | Como os modelos se saem no teste? O que melhora o alerta? |
+| Literatura | — | [10](10_comparacao_com_a_literatura.md) | Como os resultados se comparam com os trabalhos de predição de sepse e de choque séptico? |
 
 O código compartilhado fica em `src/`:
 
