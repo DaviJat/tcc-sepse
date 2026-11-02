@@ -83,6 +83,10 @@ EXAMES = {
 GASOMETRIA = {"ph": "ph", "baseexcess": "excesso_base", "lactate": "lactato"}
 GASOMETRIA_ARTERIAL = {"po2": "pao2", "pco2": "paco2", "pao2fio2ratio": "pao2_fio2"}
 
+# O número de gasometrias na janela: o lactato vem quase sempre na mesma amostra, então as contagens dizem
+# se (e quantas vezes) o lactato foi medido; ficam fora do modelo de choque, cujo rótulo exige o lactato (decisão 14)
+CONTAGENS_GASOMETRIA = [f"exames__{n}_n" for n in list(GASOMETRIA.values()) + list(GASOMETRIA_ARTERIAL.values())]
+
 # UTI de entrada -> indicador
 UTIS = {
     "Medical Intensive Care Unit (MICU)": "uti_clinica",
@@ -276,11 +280,31 @@ def bloco_exames(estadias, grade, janela_h):
     return resumir_movel(medicoes, GradeMovel(grade, janela_h), variaveis), removidos
 
 
+def criar_tabela_pesos():
+    """Cria, uma vez só, a tabela com os pesos registrados na UTI, pelo horário do registro.
+
+    São os mesmos itens da `weight_durations` da mimic-code (peso de admissão e peso diário, em kg), mas
+    sem o recuo dela, que leva o primeiro peso para 2h antes da entrada mesmo quando ele foi registrado
+    depois: com o recuo, as primeiras janelas usariam um peso que ainda não existia. A consulta lê a
+    `chartevents` inteira (não há índice por estadia) e leva alguns minutos.
+    """
+    executar("""
+        CREATE SCHEMA IF NOT EXISTS tcc;
+        CREATE TABLE IF NOT EXISTS tcc.pesos AS
+        SELECT stay_id, charttime, valuenum AS peso
+        FROM mimiciv_icu.chartevents
+        WHERE itemid IN (226512, 224639)  -- Admission Weight (Kg), Daily Weight
+          AND valuenum IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS pesos_stay_id ON tcc.pesos (stay_id);
+    """)
+    return "tcc.pesos"
+
+
 def _peso_no_tpred(estadias, grade):
     """O último peso registrado até o momento da predição (pesos fora de 25 a 300 kg viram ausentes)."""
-    pesos = sql("""SELECT stay_id, starttime, weight::float AS peso FROM mimiciv_derived.weight_durations
-                   WHERE stay_id = ANY(:ids) AND weight IS NOT NULL""", ids=estadias.stay_id.tolist())
-    pesos = _com_horas(pesos, estadias, "starttime").sort_values("x")
+    pesos = sql("""SELECT stay_id, charttime, peso::float AS peso FROM tcc.pesos WHERE stay_id = ANY(:ids)""",
+                ids=estadias.stay_id.tolist())
+    pesos = _com_horas(pesos, estadias, "charttime").sort_values("x")
     pesos.loc[(pesos.peso < 25) | (pesos.peso > 300), "peso"] = np.nan
     pesos = pesos.dropna(subset=["peso"])
     alvo = pd.DataFrame({"stay_id": grade.stay_id.to_numpy(), "x": grade.hora.to_numpy(dtype=float),
@@ -334,6 +358,11 @@ def bloco_sofa(estadias, grade):
     resultado["sofa_total_variacao"] = agora.sofa_total - antes.sofa_total
     resultado["sofa_sem_cardio_variacao"] = resultado.sofa_sem_cardio - (antes.sofa_total - antes.sofa_cardiovascular)
     return resultado.astype("float32"), {}
+
+
+def sofa_total_no_tpred(estadias, grade):
+    """O SOFA total no momento da predição de cada janela da grade: o mesmo valor do atributo `sofa__sofa_total`."""
+    return bloco_sofa(estadias, grade.reset_index(drop=True))[0].sofa_total.to_numpy()
 
 
 def bloco_demografia(estadias, grade, peso):

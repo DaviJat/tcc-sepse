@@ -62,14 +62,15 @@ LEFT JOIN choque c USING (stay_id);
 """
 
 
-def criar_tabela_choque(tabela_sepse, lactato_min=2, tolerancia_h=6, antes_h=24, depois_h=72):
+def criar_tabela_choque(tabela_sepse, lactato_min=2, tolerancia_h=6, antes_h=24, depois_h=72, sufixo=""):
     """Cria (ou recria) a tabela de choque a partir de uma tabela de sepse e devolve o nome dela.
 
     O nome segue o da tabela de sepse: `tcc.sepsis3_physionet` gera `tcc.choque_physionet`. Colunas:
     `t0_sepse_primeiro`, o início e o fim do período de busca, `usou_vasopressor`, `lactato_medido`
-    e `lactato_alto` no período de busca, e `t0_choque` (vazio nas sepses sem choque).
+    e `lactato_alto` no período de busca, e `t0_choque` (vazio nas sepses sem choque). O `sufixo` cria
+    uma tabela à parte (por exemplo, para comparar outros parâmetros sem mexer na tabela principal).
     """
-    tabela = tabela_sepse.replace("sepsis3_", "choque_")
+    tabela = tabela_sepse.replace("sepsis3_", "choque_") + sufixo
     executar(_SQL.format(tabela=tabela, tabela_sepse=tabela_sepse, lactato_min=float(lactato_min),
                          tolerancia_h=int(tolerancia_h), antes_h=int(antes_h), depois_h=int(depois_h)))
     return tabela

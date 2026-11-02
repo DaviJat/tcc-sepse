@@ -12,6 +12,10 @@ Para cada alvo (sepse e choque), a janela recebe:
   procurado;
 - vazio (a janela não entra no modelo daquele alvo) depois do início do evento, quando o paciente já
   tem o evento, ou quando o horizonte não foi observado.
+
+Na sepse, a janela também fica vazia quando o SOFA total no momento da predição já é 2 ou mais: o t0 é
+o início de um episódio de SOFA >= 2, e o paciente que já está num episódio não pode começar outro
+(fora do conjunto em risco, decisão 24).
 """
 
 import numpy as np
@@ -47,12 +51,14 @@ def _rotulo(t_pred_h, t0_h, fim_observado_h, horizonte_h):
     return rotulo
 
 
-def rotular_janelas(estadias, janela_h, horizonte_h):
+def rotular_janelas(estadias, janela_h, horizonte_h, sofa_no_tpred=None):
     """A grade de janelas com os rótulos `rotulo_sepse` e `rotulo_choque`.
 
     `estadias` precisa das colunas `stay_id`, `subject_id`, `intime`, `outtime`, `t0_sepse` (o início
     da sepse para o modelo de sepse), `t0_choque` e `fim_busca_choque` (o fim do período em que o choque
     foi procurado, só nas estadias com sepse). Os horários vazios indicam que a estadia não tem o evento.
+    `sofa_no_tpred` é o SOFA total no momento da predição de cada janela, na ordem de `gerar_grade`; com
+    ele, as janelas com SOFA >= 2 ficam sem rótulo de sepse (decisão 24). O SOFA ausente não tira a janela.
     """
     n = _janelas_por_estadia(estadias, janela_h)
     grade = gerar_grade(estadias, janela_h)
@@ -67,6 +73,8 @@ def rotular_janelas(estadias, janela_h, horizonte_h):
     t_pred_h = grade.hora.to_numpy(dtype=float)
     grade["subject_id"] = repetir(estadias.subject_id.to_numpy())
     grade["rotulo_sepse"] = _rotulo(t_pred_h, repetir(_horas(estadias, "t0_sepse")), repetir(duracao_h), horizonte_h)
+    if sofa_no_tpred is not None:
+        grade.loc[np.asarray(sofa_no_tpred) >= 2, "rotulo_sepse"] = pd.NA
     grade["rotulo_choque"] = _rotulo(t_pred_h, repetir(_horas(estadias, "t0_choque")), repetir(fim_choque_h),
                                      horizonte_h)
     return grade[["stay_id", "subject_id", "hora", "rotulo_sepse", "rotulo_choque"]]

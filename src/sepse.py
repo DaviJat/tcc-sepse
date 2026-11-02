@@ -16,7 +16,11 @@ mais antiga de cada estadia. Só muda o que conta como suspeita:
   culturas de rastreamento (não são de sangue) sem uma lista de nomes.
 
 A tabela fica no schema `tcc` do banco, com as mesmas colunas da mimiciv_derived.sepsis3,
-mais o antibiótico e a amostra que caracterizaram a suspeita. `criar_tabela_suspeita` guarda,
+mais o antibiótico e a amostra que caracterizaram a suspeita e o `sofa_onset_time`: o início do
+episódio contínuo de SOFA >= 2 que contém o `sofa_time` (o t0 do modelo de sepse, decisão 23).
+Ele só difere do `sofa_time` quando o SOFA >= 2 já vinha de antes da janela da suspeita: aí o
+`sofa_time` cai na borda da janela (48h antes da suspeita) e o `sofa_onset_time` recua até a
+hora em que o SOFA passou a 2. `criar_tabela_suspeita` guarda,
 com os mesmos filtros, todas as suspeitas de infecção, inclusive as sem SOFA >= 2 na janela.
 """
 
@@ -161,12 +165,25 @@ CREATE TABLE {tabela} AS
      AND sofa.endtime >= soi.suspected_infection_time - INTERVAL '48' HOUR
      AND sofa.endtime <= soi.suspected_infection_time + INTERVAL '24' HOUR
     WHERE {filtro_duracao}
+), episodio AS (
+    -- Para cada hora com SOFA >= 2, o início do episódio contínuo de SOFA >= 2 a que ela pertence:
+    -- as horas com SOFA >= 2 depois da mesma última hora com SOFA < 2 formam um episódio
+    SELECT stay_id, endtime, MIN(endtime) OVER (PARTITION BY stay_id, ultima_abaixo_de_2) AS inicio_episodio
+    FROM (
+        SELECT stay_id, endtime, sofa_24hours,
+               MAX(CASE WHEN sofa_24hours < 2 THEN endtime END)
+                   OVER (PARTITION BY stay_id ORDER BY endtime) AS ultima_abaixo_de_2
+        FROM mimiciv_derived.sofa
+    ) h
+    WHERE sofa_24hours >= 2
 )
-SELECT subject_id, stay_id, antibiotic_time, culture_time, suspected_infection_time,
-       endtime AS sofa_time, sofa_score, respiration, coagulation, liver, cardiovascular, cns, renal,
-       TRUE AS sepsis3, antibiotic, specimen, positive_culture
+SELECT s1.subject_id, s1.stay_id, s1.antibiotic_time, s1.culture_time, s1.suspected_infection_time,
+       s1.endtime AS sofa_time, s1.sofa_score, s1.respiration, s1.coagulation, s1.liver, s1.cardiovascular,
+       s1.cns, s1.renal, TRUE AS sepsis3, s1.antibiotic, s1.specimen, s1.positive_culture,
+       ep.inicio_episodio AS sofa_onset_time
 FROM s1
-WHERE rn_sus = 1;
+JOIN episodio ep ON ep.stay_id = s1.stay_id AND ep.endtime = s1.endtime
+WHERE s1.rn_sus = 1;
 """
 
 # Todas as suspeitas de infecção da definição, com ou sem SOFA >= 2 por perto (uma linha por antibiótico)
