@@ -96,11 +96,11 @@ A suspeita é marcada por um **ato do médico**: pedir a cultura ou prescrever o
 
 | Convenção | t₀ da sepse | Trabalhos |
 |---|---|---|
-| **H1: disfunção orgânica** | `t_SOFA` | Desautels et al. 2016; Nemati et al. 2018; Morrill et al. 2021 |
+| **H1: disfunção orgânica** | `t_SOFA` | Nemati et al. 2018 |
 | **H2: suspeita de infecção** | `t_suspeita` | Leitura de Singer et al. 2016, segundo Cohen et al. 2024 |
-| **H3: o primeiro dos dois** | min(`t_SOFA`, `t_suspeita`) | Futoma et al. 2017; Komorowski et al. 2018; Giannini et al. 2019; Reyna et al. 2020 |
+| **H3: o primeiro dos dois** | min(`t_SOFA`, `t_suspeita`) | Futoma et al. 2017; Komorowski et al. 2018; Giannini et al. 2019; Reyna et al. 2020 (PhysioNet 2019) |
 
-As atribuições seguem Cohen et al. (2024).
+As atribuições seguem os exemplos de Cohen et al. (2024), menos a do PhysioNet 2019, que vem da definição do próprio Challenge [Reyna et al. 2020].
 
 - **A escolha do t₀ pesa mais que a do modelo** [Cohen et al. 2024]. Na MIMIC-III, a AUROC variou de 0 a 6 pontos entre as convenções e de 1 a 5 entre os modelos (LightGBM, LSTM e Cox). H2 foi a mais fácil de prever (AUROC de 0,869 no LightGBM, com 6h de horizonte), seguida de H1 (0,832) e H3 (0,829); parte da vantagem de H2 vinha das exclusões de pacientes. Os autores consideram **H1 a mais significativa clinicamente**, porque a sepse é a disfunção orgânica causada pela infecção. Eles também mostram que aceitar culturas de qualquer amostra piora todos os modelos, o que apoia a decisão 3.
 - **Os modelos perdem valor quando avaliados antes da ação do médico** [Kamran et al. 2024]. O Epic Sepsis Model teve AUROC de 0,62 nas predições feitas antes de os critérios de sepse serem preenchidos e de 0,47 nas feitas antes do primeiro sinal de tratamento (cultura, antibiótico, fluidos ou lactato). A primeira validação externa do mesmo modelo já tinha mostrado desempenho baixo [Wong et al. 2021].
@@ -177,14 +177,12 @@ Os negativos do modelo de sepse incluem as estadias com suspeita de infecção s
 
 ## Referências citadas
 - Cohen, S. N. et al. (2024). Subtle variation in sepsis-III definitions markedly influences predictive performance within and across methods. *Scientific Reports*, 14:1920.
-- Desautels, T., Calvert, J., Hoffman, J. et al. (2016). Prediction of sepsis in the intensive care unit with minimal electronic health record data: a machine learning approach. *JMIR Medical Informatics*, 4(3):e28.
 - Futoma, J., Hariharan, S., Heller, K. (2017). Learning to detect sepsis with a multitask Gaussian process RNN classifier. *Proceedings of the 34th International Conference on Machine Learning (ICML)*.
 - Giannini, H. M., Ginestra, J. C., Chivers, C. et al. (2019). A machine learning algorithm to predict severe sepsis and septic shock: development, implementation, and impact on clinical practice. *Critical Care Medicine*, 47(11):1485–1492.
 - Hagmann, M., Schamoni, S., Riezler, S. (2023). Validity problems in clinical machine learning by indirect data labeling using consensus definitions. *Machine Learning for Health (ML4H)*, arXiv:2311.03037.
 - Johnson, A. E. W., Aboab, J., Raffa, J. D. et al. (2018). A comparative analysis of sepsis identification methods in an electronic database. *Critical Care Medicine*, 46(4):494–499.
 - Kamran, F., Tjandra, D., Heiler, A. et al. (2024). Evaluation of sepsis prediction models before onset of treatment. *NEJM AI*, 1(3).
 - Komorowski, M., Celi, L. A., Badawi, O., Gordon, A. C., Faisal, A. A. (2018). The Artificial Intelligence Clinician learns optimal treatment strategies for sepsis in intensive care. *Nature Medicine*, 24(11):1716–1720.
-- Morrill, J., Kidger, P., Yang, L., Lyons, T. (2021). Neural controlled differential equations for online prediction tasks. *arXiv*:2106.11028.
 - Nemati, S., Holder, A., Razmi, F., Stanley, M. D., Clifford, G. D., Buchman, T. G. (2018). An interpretable machine learning model for accurate prediction of sepsis in the ICU. *Critical Care Medicine*, 46(4):547–553.
 - Reyna, M. A., Josef, C. S., Jeter, R. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.
 - Rhee, C., Dantes, R., Epstein, L. et al. (2017). Incidence and trends of sepsis in US hospitals using clinical vs claims data, 2009-2014. *JAMA*, 318(13):1241–1249.

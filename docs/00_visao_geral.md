@@ -266,4 +266,3 @@ Situações: **adotada**; **revista** (mudou ao longo do projeto; vale a escolha
 | Pendência | Decisão | Onde |
 |---|---|---|
 | Sensibilidade opcional: outros horizontes (4h e 12h) | — | Notebooks 04, 06 e 07 |
-| Conferir nos originais os números de Kamran et al. (2024) e qual dos trabalhos de Futoma et al. (2017) Cohen et al. citam | 1 | [Documento 04](04_definicao_da_sepse.md), seção 4 |
