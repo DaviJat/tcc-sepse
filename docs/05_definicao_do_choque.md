@@ -10,7 +10,7 @@ O choque séptico é o subconjunto da sepse com alterações circulatórias e me
 
 | Critério do Sepsis-3 | Como foi identificado | Tabela |
 |---|---|---|
-| Sepse | A estadia está na tabela de sepse (documento 04) | `tcc.sepsis3_physionet` |
+| Sepse | A estadia está na tabela de sepse (documento 04) | `tcc.sepsis3_physionet_internacao` |
 | Vasopressor para manter a PAM ≥ 65 mmHg | Algum período de vasopressor | `norepinephrine_equivalent_dose` |
 | Lactato > 2 mmol/L | Uma medição de lactato acima de 2 | `bg` |
 | Apesar de reposição volêmica adequada | **Não verificado** (decisão 5): não há um volume universal, e a MIMIC só registra os fluidos dados na UTI | — |
@@ -30,33 +30,33 @@ O choque séptico é o subconjunto da sepse com alterações circulatórias e me
                       │       t₀ do choque (o mais tardio dos dois)
 ```
 
-**Resultado:** **5.956 estadias com choque séptico**, 23,6% das 25.188 sepses.
+**Resultado:** **5.987 estadias com choque séptico**, 23,3% das 25.679 sepses e 6,3% de todas as estadias de UTI (sem ligar o antibiótico pela internação, eram 5.956, 23,6% das 25.188 sepses).
 
-**Decisão 11, pendente:** a tolerância de 6h e o período de 24h/72h são escolhas exploratórias, sem referência ainda. A justificativa e o teste com outros valores (3h e 12h, por exemplo) ficam como pendência; os parâmetros estão no topo do notebook 03.
+**Decisão 11:** a tolerância de 6h e o período de 24h/72h são escolhas do projeto, sem referência na literatura. Ficam como valores principais; a comparação com outros valores (notebook 03, seção 7) mostra que o choque quase não muda (seção 6 deste documento).
 
 ## 2. Validade clínica
 
-A mortalidade hospitalar dos choques é de **46,1%**, contra 25,0% nas sepses como um todo. Ela passa dos **40%** do consenso, o que dá validade clínica à definição. O notebook 03 (seção 2) mostra a mortalidade dos três grupos: sem sepse, sepse sem choque e choque. Com a `sepsis3` da mimic-code, ela era de 31,1%: a definição da sepse (decisão 3) também melhorou a do choque.
+A mortalidade hospitalar dos choques é de **46,1%**, contra 24,9% nas sepses como um todo, 18,4% na sepse sem choque e 7,2% nas estadias sem sepse (notebook 03, seção 2). Ela passa dos **40%** do consenso, o que dá validade clínica à definição. Com a `sepsis3` da mimic-code, ela era de 31,1%: a definição da sepse (decisão 3) também melhorou a do choque.
 
 ## 3. Vasopressor sem lactato alto, ou sem lactato medido (decisão 6)
 
-O lactato é esparso: só 51,6% das estadias têm alguma medição na UTI. Nas 25.188 sepses:
+O lactato é esparso: só 51,6% das estadias têm alguma medição na UTI. Nas 25.679 sepses:
 
 | Grupo | Estadias | % das sepses | Mortalidade hospitalar |
 |---|---:|---:|---:|
-| Choque (vasopressor + lactato > 2) | 5.956 | 23,6 | 46,1% |
-| Vasopressor, lactato > 2, mas a mais de 6h do vasopressor | 373 | 1,5 | 34,0% |
-| Vasopressor, lactato medido e sempre ≤ 2 | 3.891 | 15,4 | 21,9% |
-| Vasopressor, **nenhum lactato medido** | 1.505 | 6,0 | **15,1%** |
-| Sem vasopressor | 13.463 | 53,5 | 17,4% |
+| Choque (vasopressor + lactato > 2) | 5.987 | 23,3 | 46,1% |
+| Vasopressor, lactato > 2, mas a mais de 6h do vasopressor | 377 | 1,5 | 33,7% |
+| Vasopressor, lactato medido e sempre ≤ 2 | 3.929 | 15,3 | 21,9% |
+| Vasopressor, **nenhum lactato medido** | 1.532 | 6,0 | **15,4%** |
+| Sem vasopressor | 13.854 | 54,0 | 17,4% |
 
 - **O vasopressor com lactato medido e normal não é choque séptico** pelo Sepsis-3. O consenso separou esse grupo de propósito, porque ele tem mortalidade menor: 30,1% contra 42,3% com lactato > 2, ajustadas por risco [Shankar-Hari et al. 2016]. O rótulo "sem choque" está **correto**.
-- **Só o grupo sem nenhum lactato medido tem rótulo incerto.** Mas a mortalidade dele (15,1%) é menor até que a de quem não recebeu vasopressor: se houvesse muitos choques não detectados ali, ela ficaria perto dos 46%.
-- Os 373 com lactato alto longe do vasopressor dependem da tolerância de 6h (decisão 11).
+- **Só o grupo sem nenhum lactato medido tem rótulo incerto.** Mas a mortalidade dele (15,4%) é menor até que a de quem não recebeu vasopressor: se houvesse muitos choques não detectados ali, ela ficaria perto dos 46%.
+- Os 377 com lactato alto longe do vasopressor dependem da tolerância de 6h (decisão 11).
 
 **A decisão: a análise principal exige o lactato.** Na análise de sensibilidade (`SENSIBILIDADE_LACTATO` no notebook 07), saem do modelo de choque as estadias com vasopressor e nenhum lactato medido (coluna `vasopressor_sem_lactato_medido`): não viram positivas, só deixam de contar como negativas.
 
-A alternativa de definir o choque como "sepse + vasopressor", sem o lactato, foi descartada: ela muda o evento previsto para "vai precisar de vasopressor" e inclui os 3.891 com lactato normal, que o Sepsis-3 diz explicitamente que não são choque.
+A alternativa de definir o choque como "sepse + vasopressor", sem o lactato, foi descartada: ela muda o evento previsto para "vai precisar de vasopressor" e inclui os 3.929 com lactato normal, que o Sepsis-3 diz explicitamente que não são choque.
 
 **O que a sensibilidade não resolve: o viés de medição.** Para ser positivo, alguém precisa ter **pedido** o lactato, e o médico pede quando já está preocupado. O modelo pode aprender a reconhecer a preocupação da equipe, e não a fisiologia do choque. Por isso o lactato e o vasopressor saem dos atributos do modelo de choque, e a gasometria entra sem o lactato (documento 07, decisões 14 e 16).
 
@@ -64,14 +64,15 @@ A alternativa de definir o choque como "sepse + vasopressor", sem o lactato, foi
 
 | t₀ do choque em relação à entrada na UTI | % dos choques |
 |---|---:|
-| Primeiras 6h | 57,3 |
-| 6 a 18h | 21,3 |
-| 18 a 72h | 17,9 |
+| Primeiras 6h | 57,4 |
+| 6 a 12h | 14,9 |
+| 12 a 24h | 10,9 |
+| 24 a 72h | 13,4 |
 | Mais de 72h | 3,5 |
 
-O choque vem, na mediana, **7,0h depois do t₀ da sepse**. Como a sepse, ele costuma começar **cedo**: mais da metade nas primeiras 6h de UTI. Muitos pacientes **chegam em choque**; nas janelas deslizantes, quem tem o choque antes de 12h de UTI não gera janelas de choque (decisão 2, documento 06).
+O choque vem, na mediana, **7,4h depois do t₀ da sepse**, e **1.660 choques (27,8%)** começam a partir de 12h de UTI, os que geram janelas positivas. Como a sepse, ele costuma começar **cedo**: mais da metade nas primeiras 6h de UTI. Muitos pacientes **chegam em choque**; nas janelas deslizantes, quem tem o choque antes de 12h de UTI não gera janelas de choque (decisão 2, documento 06).
 
-**Por UTI de entrada:** com a definição de sepse do PhysioNet, a UTI cardiovascular pesa pouco entre os choques. A vasoplegia do pós-operatório cardíaco, que exige vasopressor e sobe o lactato sem infecção (documento 03, ponderação C2), ficou menos relevante: no desenho por estadia, os positivos da UTI cardiovascular caíram de 234 para 109.
+**Por UTI de entrada:** com a definição de sepse do PhysioNet, a UTI cardiovascular pesa pouco entre os choques. A vasoplegia do pós-operatório cardíaco, que exige vasopressor e sobe o lactato sem infecção (documento 03, ponderação C2), ficou menos relevante: no desenho por estadia, os positivos da UTI cardiovascular caíram de 234 para 109. Na execução atual, a UTI cardiovascular responde por 11,0% dos choques (choque em 4,5% das suas estadias), contra 35,9% da MICU (10,4%).
 
 ## 5. Entre quais pacientes o choque é previsto (decisão 7)
 
@@ -84,12 +85,14 @@ Há duas perguntas possíveis:
 
 **Revista em 21/10: todas as estadias de UTI.** Com as janelas deslizantes, o modelo acompanha cada paciente hora a hora, antes de alguém saber quem tem sepse, como seria na UTI. Um modelo treinado só com pacientes com sepse não aprende como é o paciente sem sepse. Cada estadia contribui com janelas negativas até o choque (ou até a saída); o choque só pode acontecer nas estadias com sepse. A decisão 10 (início da avaliação) deixa de se aplicar: todas as estadias são avaliadas a partir de 12h de UTI.
 
+Das 94.458 estadias, 72,8% não têm sepse, 20,8% têm sepse sem choque e 6,3% têm choque séptico.
+
 Nas estadias com sepse sem choque, as janelas só são negativas até o fim do período de busca (72h depois do t₀ da sepse): depois disso, a ausência de choque não foi verificada.
 
-## 6. Pendências
+## 6. As decisões de 29/10
 
-- **Decisão 11:** justificar a tolerância de 6h e o período de busca, e testar outros valores.
-- **Vasopressor em curso antes do choque:** no desenho por estadia, 47,5% dos positivos já estavam com vasopressor no momento da predição (contra 13,6% dos negativos), porque o lactato alto às vezes só é medido depois. Nas janelas deslizantes, as horas em que o vasopressor já está em curso, sem lactato alto, entram como negativas ou como positivas conforme o lactato chega. As opções levantadas foram exigir que não houvesse vasopressor antes do momento da predição, ou definir o t₀ do choque como o início do primeiro vasopressor com lactato alto a até 6h. Nunca decidido.
+- **Decisão 11:** os valores principais (6h de tolerância, busca de 24h antes a 72h depois) são mantidos e comparados, no notebook 03 (seção 7), com 3h e 12h de tolerância e com as buscas de 12h antes a 48h depois e de 48h antes a 96h depois: o número de choques, a mortalidade e os choques depois de 12h de UTI. **Resultado:** o choque quase não muda. O número de choques vai de 5.565 a 6.231 (21,7% a 24,3% das sepses), contra 5.987 no principal, e a mortalidade fica entre 45,6% e 46,5%, sempre acima dos 40%. O que mais varia são os choques depois de 12h de UTI, de 1.303 (busca de 12h antes a 48h depois) a 1.817 (48h antes a 96h depois), com 1.660 no principal; a tolerância muda pouco (1.614 com 3h, 1.736 com 12h). Os valores principais ficam no meio das alternativas e são mantidos.
+- **Vasopressor em curso antes do choque:** no desenho por estadia, 47,5% dos positivos já estavam com vasopressor no momento da predição (contra 13,6% dos negativos), porque o lactato alto às vezes só é medido depois. Nas janelas deslizantes, as horas em que o vasopressor já está em curso, sem lactato alto, entram como negativas ou como positivas conforme o lactato chega. As opções levantadas foram exigir que não houvesse vasopressor antes do momento da predição, ou definir o t₀ do choque como o início do primeiro vasopressor com lactato alto a até 6h. **Decisão 26:** as janelas ficam como estão, e o notebook 08 avalia à parte as janelas com e sem vasopressor em curso no momento da predição. Mudar o t₀ anteciparia o choque para antes de os dois critérios do Sepsis-3 estarem presentes, e tirar as janelas faria o modelo deixar de avaliar justamente os pacientes mais graves.
 
 ## Referências citadas
 - Shankar-Hari, M. et al. (2016). Developing a new definition and assessing new clinical criteria for septic shock: for the Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*, 315(8):775–787.

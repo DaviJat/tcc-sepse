@@ -10,7 +10,7 @@
 | `exames` | `chemistry` (creatinina, ureia, sódio, potássio, cloreto, bicarbonato, ânion gap, glicose, albumina), `complete_blood_count` (plaquetas, leucócitos, hemoglobina), `coagulation` (INR, TTPa), `enzyme` (bilirrubina, ALT, AST) e `bg` (pH, excesso de base, lactato; PaO₂, PaCO₂ e PaO₂/FiO₂ da gasometria arterial) | 24h | 138 |
 | `urina` | `urine_output` | 12h | 4: total (mL), número de registros, mL/h e mL/kg/h |
 | `sofa` | `sofa` (grade horária da mimic-code) | Última hora completa antes do momento da predição, e 12h antes | 10: seis componentes, total, total sem o cardiovascular e as variações em 12h |
-| `demografia` | `icustay_detail`, `weight_durations` | — | 13: idade, sexo, horas no hospital antes da UTI, UTI de entrada (8 indicadores), peso e horas desde a entrada na UTI |
+| `demografia` | `icustay_detail`, `chartevents` (peso) | — | 13: idade, sexo, horas no hospital antes da UTI, UTI de entrada (8 indicadores), peso e horas desde a entrada na UTI |
 | `tratamentos` | `ventilation`, `norepinephrine_equivalent_dose` | 12h | 6: ventilação invasiva no momento da predição e horas na janela, suporte não invasivo na janela, vasopressor no momento da predição, horas na janela e dose máxima |
 
 Cada variável dos blocos `vitais` e `exames` é resumida em **número de medições, média, mínimo, máximo, último valor e tendência** (a inclinação da reta de mínimos quadrados, em unidades por hora). São **219 atributos**, com o nome do bloco como prefixo (por exemplo, `vitais__fc_media`).
@@ -19,6 +19,7 @@ Cada variável dos blocos `vitais` e `exames` é resumida em **número de mediç
 - **O número de medições também é informação**, e carrega o **viés de medição**: o exame é pedido quando o médico já está preocupado. O SHAP mostra quanto o modelo usa isso (documento 08).
 - **As horas desde a entrada na UTI** entram como atributo: são conhecidas no momento da predição, e o risco muda ao longo da estadia. No desenho por estadia, elas eram uma variável do desenho e ficavam de fora.
 - **Os valores ausentes ficam ausentes.** Os modelos de árvore lidam com eles; a regressão logística imputa a mediana do treino e ganha um indicador de ausência.
+- **A cobertura** (notebook 05, seção 6, execução de 29/10): os sinais vitais estão em 96,8% a 99,7% das janelas, a diurese em 89,0%, a bioquímica e o hemograma em cerca de 93% a 94%, a coagulação em 69% a 70%, o pH e o excesso de base em 49,6%, a PaO₂ e a PaCO₂ em cerca de 39%, o lactato em 34,4%, a PaO₂/FiO₂ em 33,1% e a albumina em 20,0%.
 
 ## 2. Os exames: o horário do resultado e a janela de 24h (decisões 13 e 17)
 
@@ -36,6 +37,7 @@ Antes do resumo, a medição fora da faixa válida vira ausente; o resto da jane
 - As faixas vêm do ricu [van de Water et al. 2024] (os máximos dos sinais vitais e as faixas dos exames) e do benchmark de Harutyunyan et al. (2019). Os mínimos dos sinais vitais (FC ≥ 20 bpm, PAS ≥ 30, PAM ≥ 20 mmHg, FR ≥ 4 irpm) são escolhas do projeto, para separar o artefato do paciente grave. As faixas estão em `LIMITES`, em `src/atributos.py`.
 - A pressão diastólica maior ou igual à sistólica na mesma medição descarta as duas. Volumes de urina negativos são descartados.
 - **Por que limites, e não remoção estatística de outliers:** os extremos reais, como a hipotensão do choque, são o sinal que o modelo precisa ver. A remoção por desvio-padrão ou a winsorização foram descartadas.
+- **O resultado** (execução de 29/10): os limites tiraram 34.913 medições, sobretudo PAM (6.592), PaO₂/FiO₂ (5.108), PaO₂ (4.837) e ânion gap (2.675), além de 1.104 volumes de urina negativos e 200 pares de PAS e PAD invertidas.
 - **O que motivou a decisão:** na primeira execução por estadia, só com sinais vitais e sem limites, as 121 janelas (1,2%) com algum valor impossível tinham 14,0% de choques (contra 9,0%) e recebiam o dobro do risco: o artefato, como a PAM de 1 mmHg da lavagem do cateter arterial, aparecia mais nos pacientes graves, e o modelo o usava como sinal de gravidade ([resultado 01](resultados/01_linha_de_base_sinais_vitais.md)).
 
 ## 4. O que fica de fora (decisões 14 e 16)
@@ -50,11 +52,13 @@ Os blocos são os mesmos para os dois modelos; cada notebook de modelos retira o
 | `first_day_*`, `sapsii` | ✓ | ✓ | Resumem as primeiras 24h, que podem estar no futuro (vazamento 4); não estão nos blocos |
 | Lactato e vasopressor | | ✓ | Definem o choque |
 | Componente cardiovascular do SOFA, o total e a variação do total | | ✓ | O cardiovascular pontua pelo vasopressor (decisão 16) |
+| Contagens de gasometria (`ph_n`, `excesso_base_n`, `pao2_n`, `paco2_n`, `pao2_fio2_n`) | | ✓ | Dizem se o lactato foi medido (decisão 14) |
 
-- **Decisão 14: a gasometria entra sem o lactato no modelo de choque.** O pH, a PaO₂ e o excesso de base vêm na mesma amostra do lactato e carregam o viés de medição. Além disso, o excesso de base, o bicarbonato e o ânion gap acompanham a **acidose lática** e funcionam, em parte, como substitutos do lactato: no desenho por estadia, o ânion gap e o excesso de base estavam entre os atributos mais importantes do modelo de choque. A sensibilidade sem a gasometria e sem esses marcadores fica como pendência.
+- **Decisão 14: a gasometria entra sem o lactato e sem as contagens no modelo de choque.** O lactato vem quase sempre na mesma amostra que o pH, o excesso de base e os gases arteriais, então o número de gasometrias na janela diz se, e quantas vezes, o lactato foi medido, e o rótulo do choque exige um lactato medido. As contagens saem desde 29/10 (`CONTAGENS_GASOMETRIA`, em `src/atributos.py`); os valores da gasometria continuam. Além disso, o excesso de base, o bicarbonato e o ânion gap acompanham a **acidose lática** e funcionam, em parte, como substitutos do lactato: no desenho por estadia, o ânion gap e o excesso de base estavam entre os atributos mais importantes do modelo de choque. A sensibilidade sem a gasometria e sem esses marcadores (notebook 07, `SENSIBILIDADE_GASOMETRIA = True`, 01/11) mostrou que o modelo perde pouco sem eles: AUPRC de 0,036 e AUROC de 0,907 na validação cruzada do LightGBM, contra 0,037 e 0,912; a ventilação mecânica entra como sinal de gravidade no lugar da acidose. A gasometria continua no modelo principal.
 - **Decisão 16:** no modelo de choque, entram os outros cinco componentes do SOFA e o total sem o cardiovascular (`sofa_sem_cardio`). O SOFA completo continua como **escore de referência**.
 - **No modelo de sepse**, o lactato, o vasopressor e o SOFA completo entram: nenhum deles define a sepse sozinho.
 - **Nenhuma medição do momento da predição em diante** entra na janela: a janela da hora *h* cobre `[h − J, h)`, e o notebook 05 confere o cálculo contra uma conta direta.
+- **O peso entra pelo horário do registro** (tabela `tcc.pesos`, com o peso de admissão e o peso diário da `chartevents`, os mesmos itens da `weight_durations` da mimic-code). A `weight_durations` recua o primeiro peso para 2h antes da entrada na UTI, mesmo quando ele foi registrado horas ou dias depois: as primeiras janelas usavam um peso que ainda não existia, no `peso` e na diurese em mL/kg/h. Corrigido em 29/10.
 
 ## 5. O cálculo hora a hora
 
@@ -68,7 +72,7 @@ Cada medição entra em 12 janelas (24 nos exames), e cruzar cada janela com cad
 
 Os **tratamentos** são períodos (início e fim): cada período é expandido nas faixas que cobre, com as horas cobertas em cada uma, e a marca "em uso no momento da predição" vale para as horas inteiras dentro dele. O **SOFA** e o **peso** são o último valor registrado até o momento da predição (`merge_asof`).
 
-**Conferências:** o cálculo foi comparado com o resumo direto, janela a janela, em dados sintéticos (155 janelas, nenhuma diferença), e o notebook 05 repete a comparação nos sinais vitais de 200 janelas reais. O cálculo de 300 estadias (20.638 janelas) levou cerca de 2 segundos; as 94 mil estadias são processadas em partes de 4.000, salvas em `data/03_processed/atributos_j12/parte_*.parquet`.
+**Conferências:** o cálculo foi comparado com o resumo direto, janela a janela, em dados sintéticos (155 janelas, nenhuma diferença), e o notebook 05 repete a comparação nos sinais vitais de 200 janelas reais (4.000 resumos, nenhuma diferença). O cálculo de 300 estadias (20.638 janelas) levou cerca de 2 segundos; as 94.458 estadias são processadas em 24 partes de até 4.000, salvas em `data/03_processed/atributos_j12/parte_*.parquet` (7.157.584 janelas, a grade inteira, em cerca de 4 minutos).
 
 **Duas ressalvas:**
 - a mimic-code monta o SOFA pelo `charttime` dos exames, e não pelo horário do resultado: o SOFA pode conter um exame que ainda não tinha saído, o que é inconsistente com a decisão 13;

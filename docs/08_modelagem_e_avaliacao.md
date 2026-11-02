@@ -1,6 +1,6 @@
 # Etapa 6: modelagem e avaliação
 
-> Continuação do [documento 07](07_atributos.md). Registra o plano de treino e avaliação dos notebooks [`06_modelos_sepse.ipynb`](../notebooks/06_modelos_sepse.ipynb) e [`07_modelos_choque.ipynb`](../notebooks/07_modelos_choque.ipynb), que têm o mesmo roteiro e só mudam o alvo e os atributos proibidos, e os resultados do desenho anterior, por estadia. As decisões estão numeradas como no quadro do [documento 00](00_visao_geral.md).
+> Continuação do [documento 07](07_atributos.md). Registra o plano de treino e avaliação dos notebooks [`06_modelos_sepse.ipynb`](../notebooks/06_modelos_sepse.ipynb) e [`07_modelos_choque.ipynb`](../notebooks/07_modelos_choque.ipynb), que têm o mesmo roteiro e só mudam o alvo e os atributos proibidos, a avaliação no teste do notebook [`08_avaliacao_no_teste.ipynb`](../notebooks/08_avaliacao_no_teste.ipynb), com os resultados da execução de 29/10 (seção 5.1), o resultado final do notebook [`09_melhorias.ipynb`](../notebooks/09_melhorias.ipynb) (seção 5.2), e os resultados do desenho anterior, por estadia. As decisões estão numeradas como no quadro do [documento 00](00_visao_geral.md).
 
 ## 1. Os modelos
 
@@ -14,7 +14,7 @@ Regressão Logística, Random Forest, XGBoost e LightGBM ([documento 01](01_cole
 - **Dados de treino:** as partes 1 a 4 da divisão por paciente, com todas as janelas positivas e 5% das negativas (decisão 21). Cada negativa sorteada tem peso 1 / fração nas métricas; os modelos são treinados sem pesos.
 - **Validação cruzada:** cada uma das 4 partes é avaliada por um modelo treinado nas outras três. Todas as janelas de um paciente ficam na mesma parte.
 - **Métricas:** **AUPRC** (principal, porque as classes são muito desbalanceadas), comparada com a proporção real de positivos, que é o desempenho ao acaso [Saito e Rehmsmeier 2015]; **AUROC** (secundária). Média e desvio-padrão das partes, com os pesos.
-- **Teste:** a parte 0, usada **uma vez só**, no fim (`AVALIAR_TESTE = False` até lá).
+- **Teste:** a parte 0, usada **uma vez só**, no fim (`AVALIAR_TESTE = False` até lá). A primeira avaliação, de 22/10, com o desenho anterior, levou às decisões 23 e 24; a de 29/10 (notebook 08) é a final, e depois dela o desenho fica congelado.
 - **Registro:** cada execução vai para o **MLflow** (`mlruns/`, fora do Git), com os parâmetros do desenho e as métricas.
 
 ## 3. A seleção de atributos e o ajuste (decisão 18)
@@ -29,7 +29,7 @@ Como a seleção de blocos e o ajuste usam as mesmas partes, a AUPRC dos modelos
 
 Os escores são avaliados **no mesmo momento da predição e com os mesmos dados** que o modelo vê:
 
-- **SOFA:** o total da última hora completa antes do momento da predição. Na sepse, é uma referência **parcialmente circular** (o t₀ é o SOFA chegando a 2); no choque, o SOFA total inclui o componente cardiovascular, que pontua pelo vasopressor, um dos critérios do rótulo.
+- **SOFA:** o total da última hora completa antes do momento da predição. Na sepse, é uma referência **parcialmente circular** (o t₀ é o SOFA passando de menos de 2 para 2 ou mais), e, com o conjunto em risco (decisão 24), o SOFA das janelas de sepse é 0, 1 ou ausente; no choque, o SOFA total inclui o componente cardiovascular, que pontua pelo vasopressor, um dos critérios do rótulo.
 - **qSOFA:** um ponto para cada critério no último valor da janela (FR ≥ 22, PAS ≤ 100, Glasgow < 15).
 - Os escores das primeiras 24h (SAPS-II, `first_day_sofa`) ficam de fora como referência, porque podem conter dados posteriores ao momento da predição.
 - **NEWS ou MEWS** foram sugeridos como comparação mais justa (escores de alerta precoce à beira do leito), mas não foram implementados.
@@ -37,23 +37,99 @@ Os escores são avaliados **no mesmo momento da predição e com os mesmos dados
 ## 5. O alerta e a avaliação (decisão 22)
 
 - **Limiar:** o que alerta 80% das janelas positivas nas predições da validação cruzada, guardado para o teste sem reajuste. Com ele: sensibilidade, especificidade e valor preditivo positivo por janela, com os pesos.
-- **SHAP** do modelo de árvore ajustado com a maior AUPRC: cada parte explicada pelo modelo treinado nas outras três, numa amostra de janelas. Importância por atributo, por bloco e por tipo de resumo; o número de medições mede o viés de medição.
+- **SHAP** do modelo de árvore ajustado com a maior AUPRC: cada parte explicada pelo modelo treinado nas outras três, numa amostra de janelas. Importância por atributo (a média do valor absoluto), por bloco e por tipo de resumo; o número de medições mede o viés de medição. O sentido é a correlação de Spearman entre o valor do atributo e o SHAP; até 29/10, ela era calculada com as duas séries desalinhadas pelo índice e saía perto de zero para todos os atributos.
 - **No teste**, em todas as janelas, sem sorteio:
   - **por janela:** AUPRC e AUROC com intervalos de confiança de 95% por bootstrap de **pacientes** [Efron e Tibshirani 1993], e sensibilidade, especificidade e valor preditivo positivo com o limiar;
   - **por estadia**, como o alerta funcionaria na UTI: a proporção das estadias com o evento que tiveram algum alerta antes dele e dentro do horizonte, a **antecedência do primeiro alerta**, e, nas estadias sem o evento, a proporção com algum alerta e os **alertas por dia**;
   - **sepse, só antes da suspeita de infecção** [Kamran et al. 2024]: as métricas só nas janelas anteriores à primeira suspeita de infecção da estadia, o recorte em que o alerta acrescenta algo ao que a equipe já sabe;
-  - **choque, sem os rótulos incertos do lactato** (decisão 6).
+  - **choque, sem os rótulos incertos do lactato** (decisão 6);
+  - **sepse, nas estadias com suspeita de infecção e sem sepse** (decisão 4): os alarmes nessas estadias, contra as estadias sem nenhuma suspeita;
+  - **choque, com e sem vasopressor em curso** no momento da predição (decisão 26);
+  - **calibração:** a curva e o Brier score, com o escore corrigido da subamostragem das negativas, *p·f / (p·f + 1 − p)*, com *f* = 5% [Dal Pozzolo et al. 2015].
+- **A regra do alerta** (notebook 09): o alerta fica em silêncio por 6h depois de cada alarme.
+- **O resultado final** (decisão 27): o LightGBM melhorado do notebook 09, com a regra do alerta e o limiar escolhidos na parte 4 do treino, avaliado uma vez no teste, com a calibração. O notebook 08 compara os algoritmos e os escores clínicos.
+
+### 5.1. Os resultados da execução de 29/10 (notebooks 06 a 08)
+
+**Treino e validação cruzada.** A amostra de treino da sepse tem 46.224 janelas (8.054 positivas; proporção real de 1,04%) e a do choque, 159.504 (7.121 positivas; 0,233%). Nos dois alvos, a seleção progressiva escolheu exames → sinais vitais → demografia (199 atributos na sepse, 188 no choque); o SOFA, a diurese e os tratamentos não entraram.
+
+| Validação cruzada (AUPRC ± dp / AUROC) | Sepse | Choque |
+|---|---:|---:|
+| XGBoost ajustado | 0,079 ± 0,008 / 0,831 | 0,037 ± 0,005 / 0,912 |
+| LightGBM ajustado | 0,078 ± 0,008 / 0,830 | 0,037 ± 0,005 / 0,912 |
+| Random Forest ajustado | 0,059 / 0,811 | 0,030 / 0,901 |
+| Regressão Logística ajustada | 0,055 / 0,796 | 0,029 / 0,901 |
+| SOFA no momento da predição | 0,012 / 0,564 | 0,013 / 0,809 |
+| qSOFA | 0,013 / 0,575 | 0,004 / 0,644 |
+| *Ao acaso* | *0,0104* | *0,0023* |
+
+Na sepse, a AUROC ficou perto de 0,83, abaixo da execução de 22/10 (0,93): o conjunto em risco (decisão 24) tirou as janelas com SOFA ≥ 2, que eram negativas fáceis de separar. O SHAP da sepse (XGBoost) tem no topo as horas na UTI, a temperatura máxima, o excesso de base mínimo e a FR média (sinais vitais 45%, exames 40%, demografia 15%); o do choque (LightGBM), a PAS mínima, o excesso de base mínimo, as horas na UTI e a FR média (exames 50%, sinais vitais 40%, demografia 10%). Os números de medições somam 8% da importância na sepse e 4,6% no choque.
+
+**Teste por janela** (notebook 08; sepse: 181.463 janelas, 1,06% positivas, 6.549 estadias; choque: 758.572 janelas, 0,23% positivas, 16.071 estadias), com IC de 95% por bootstrap de pacientes:
+
+| Teste (AUPRC [IC] / AUROC [IC]) | Sepse | Choque |
+|---|---:|---:|
+| XGBoost | 0,095 [0,079–0,117] / 0,845 [0,822–0,864] | 0,054 [0,037–0,074] / 0,923 [0,912–0,935] |
+| LightGBM | 0,094 [0,077–0,117] / 0,846 [0,824–0,864] | 0,054 [0,039–0,074] / 0,926 [0,914–0,937] |
+| Regressão Logística | 0,068 [0,056–0,085] / 0,817 | 0,035 [0,027–0,047] / 0,910 |
+| Random Forest | 0,062 [0,052–0,077] / 0,828 | 0,045 [0,032–0,061] / 0,916 |
+| SOFA | 0,012 [0,011–0,013] / 0,564 | 0,011 [0,009–0,016] / 0,799 |
+| qSOFA | 0,013 [0,012–0,015] / 0,566 | 0,004 [0,003–0,004] / 0,652 |
+| *Ao acaso* | *0,0106* | *0,0023* |
+
+Com o limiar do treino, a sensibilidade por janela no teste ficou entre 82% e 86%; o LightGBM teve especificidade de 0,67 e valor preditivo positivo de 0,027 na sepse, e 0,85 e 0,013 no choque.
+
+**Calibração.** Com a correção da subamostragem, a probabilidade média prevista do LightGBM ficou em 0,73% na sepse (real: 1,06%) e 0,16% no choque (real: 0,23%), e o Brier caiu de 0,030 para 0,0101 na sepse e de 0,0058 para 0,00223 no choque, um pouco abaixo do de prever sempre a proporção de positivos (0,0105 e 0,00229). O Random Forest da sepse foi ajustado com `class_weight="balanced_subsample"`, e a correção não vale para ele (probabilidade média de 2,07%).
+
+**Por estadia** (cada hora acima do limiar conta como um alerta, sem a regra de silêncio do notebook 09):
+
+| LightGBM no teste | Sepse | Choque |
+|---|---:|---:|
+| Estadias com o evento | 430 | 332 |
+| Com algum alerta antes do evento | 97,7% | 97,6% |
+| Com alerta nas 6h anteriores | 93,5% | 94,6% |
+| Antecedência do primeiro alerta, mediana (p25–p75) | 7,0h (2,2–30,0) | 13,3h (4,4–34,1) |
+| Estadias sem o evento com algum alerta | 69,9% | 40,3% |
+| Alertas por dia, sem o evento | 7,3 | 3,6 |
+| Alertas por dia do SOFA (≥ 1 na sepse, ≥ 4 no choque) | 16,9 | 10,8 |
+
+**Recortes.**
+- **Sepse antes da suspeita de infecção** [Kamran et al. 2024]: 150.221 janelas, 0,52% positivas; AUPRC de 0,025 e AUROC de 0,813 no LightGBM (cerca de 5 vezes o acaso, contra 0,006 do SOFA). A AUPRC cai para cerca de um quarto da do teste inteiro; a AUROC cai menos.
+- **Choque sem os rótulos incertos do lactato** (decisão 6): as métricas praticamente não mudam (LightGBM: AUPRC 0,055, AUROC 0,927).
+- **Sepse nas estadias com suspeita e sem sepse** (decisão 4): o LightGBM alerta em 88,8% das 723 estadias, com 11,7 alertas por dia, contra 67,3% e 6,5 por dia nas 5.396 estadias sem suspeita.
+- **Choque com e sem vasopressor em curso** (decisão 26): sem vasopressor (0,13% positivas), AUPRC de 0,054 e AUROC de 0,933; com vasopressor (1,16% positivas), 0,060 e 0,814. O modelo antecipa o choque também em quem ainda não está com vasopressor.
+
+### 5.2. O resultado final (notebook 09, decisão 27)
+
+**O modelo melhorado.** Na validação cruzada, a sepse aceitou os atributos de contexto (AUPRC de 0,0777 para 0,0805) e o treino com 15% das negativas (0,0830), e recusou tirar os redundantes e os sem importância; ficou com 216 atributos. O choque recusou os atributos de contexto e as 15% de negativas e aceitou a limpeza: 133 atributos, AUPRC de 0,0379 (0,0371 no ponto de partida). A busca mais larga de hiperparâmetros não melhorou nenhum dos dois. Na parte 4, a regra escolhida foi o silêncio de 6h nos dois alvos, com os limiares de 0,047 (sepse) e 0,061 (choque).
+
+| Teste, LightGBM melhorado com o silêncio de 6h | Sepse | Choque |
+|---|---:|---:|
+| AUPRC (ponto de partida → melhorado) | 0,094 → 0,095 | 0,054 → 0,057 |
+| Diferença da AUPRC, IC 95% | −0,008 a +0,007 | −0,005 a +0,011 |
+| AUROC (ponto de partida → melhorado) | 0,846 → 0,851 | 0,926 → 0,925 |
+| Diferença da AUROC, IC 95% | +0,000 a +0,009 | −0,003 a +0,003 |
+| Estadias com o evento alertadas nas 6h anteriores | 85,8% | 88,3% |
+| Alarmes por dia nas estadias sem o evento | 1,25 | 0,50 |
+| Estadias sem o evento com algum alarme | 55,8% | 29,5% |
+| Brier (prever sempre a proporção) | 0,01006 (0,01051) | 0,00223 (0,00229) |
+
+- **O modelo melhorado empata com o ponto de partida no teste:** a diferença da AUPRC contém o zero nos dois alvos. O ganho da validação cruzada não se repete, porque as escolhas feitas nas mesmas partes deixam a validação cruzada otimista. No choque, o modelo final faz o mesmo com 30% menos atributos.
+- **A regra do alerta é a melhoria que importa:** com o silêncio de 6h, o alerta pega 86% das sepses e 88% dos choques com 1,25 e 0,50 alarmes por dia nas estadias sem o evento. Na parte 4, o alarme a cada hora precisava de cerca de 4,1 e 1,8 alarmes por dia para a mesma sensibilidade por estadia.
+- **Recortes da sepse:** sem as 102 estadias de teste com o `sofa_time` na borda da janela (decisão 23), AUPRC de 0,100 e AUROC de 0,881; antes de qualquer suspeita de infecção, 0,025 e 0,815.
+- **Calibração:** a probabilidade média prevista fica abaixo da real (0,81% contra 1,06% na sepse; 0,16% contra 0,23% no choque); o escore serve para ordenar e disparar o alerta, e não como probabilidade.
+- **Atributos mais importantes:** na sepse, a temperatura máxima, o excesso de base, as horas na UTI e no hospital antes dela e o pior SOFA desde a entrada; no choque, a PAS mínima e o excesso de base mínimo, seguidos do pH e do ânion gap.
 
 ## 6. Análises de sensibilidade
 
 | Análise | Como | Decisão |
 |---|---|---|
 | Sepse pela definição da mimic-code | `DEFINICAO_SEPSE = "mimic"` nos notebooks 02 a 07 | 3 |
-| Antibiótico iniciado antes da UTI | `LIGAR_PELA_INTERNACAO = True` | 19 |
+| Só o antibiótico iniciado na UTI (regra da mimic-code) | `LIGAR_PELA_INTERNACAO = False` | 19 |
 | Choque sem os rótulos incertos do lactato | `SENSIBILIDADE_LACTATO = True` no notebook 07 | 6 |
-| Choque sem a gasometria e sem os marcadores de acidose | A fazer: retirar `ph`, `excesso_base`, `bicarbonato`, `anion_gap` | 14 |
+| Choque sem a gasometria e sem os marcadores de acidose | `SENSIBILIDADE_GASOMETRIA = True` no notebook 07: tira `ph`, `excesso_base`, `pao2`, `paco2`, `pao2_fio2`, `bicarbonato` e `anion_gap`. **Resultado (01/11):** LightGBM com AUPRC de 0,036 e AUROC de 0,907 na validação cruzada (0,037 e 0,912 no principal); entram os tratamentos (ventilação mecânica) | 14 |
 | Outros horizontes (4h e 12h) | `HORIZONTE_H` nos notebooks 04, 06 e 07 | — |
-| Outros parâmetros do choque | `TOLERANCIA_H`, `ANTES_SEPSE_H`, `DEPOIS_SEPSE_H` no notebook 03 | 11 |
+| Outros parâmetros do choque | Notebook 03, seção 7: tolerância de 3h e 12h; buscas de 12h antes a 48h depois e de 48h antes a 96h depois | 11 |
 
 ## 7. Os resultados do desenho anterior (um exemplo por estadia, choque entre as sepses)
 
@@ -100,6 +176,7 @@ Esses resultados não são comparáveis com os das janelas deslizantes: a popula
 ## Referências citadas
 - Bergstra, J., Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research*, 13:281–305.
 - Christodoulou, E., Ma, J., Collins, G. S., Steyerberg, E. W., Verbakel, J. Y., Van Calster, B. (2019). A systematic review shows no performance benefit of machine learning over logistic regression for clinical prediction models. *Journal of Clinical Epidemiology*, 110:12–22.
+- Dal Pozzolo, A., Caelen, O., Johnson, R. A., Bontempi, G. (2015). Calibrating probability with undersampling for unbalanced classification. *IEEE Symposium Series on Computational Intelligence (SSCI)*.
 - Efron, B., Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. Chapman & Hall.
 - Grinsztajn, L., Oyallon, E., Varoquaux, G. (2022). Why do tree-based models still outperform deep learning on typical tabular data? *Advances in Neural Information Processing Systems (NeurIPS) 35, Datasets and Benchmarks Track*.
 - Kamran, F., Tjandra, D., Heiler, A. et al. (2024). Evaluation of sepsis prediction models before onset of treatment. *NEJM AI*, 1(3).

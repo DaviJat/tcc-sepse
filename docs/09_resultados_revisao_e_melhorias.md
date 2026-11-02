@@ -3,6 +3,14 @@
 > Registra a primeira execução completa da sequência nova (notebooks 02 a 07), a avaliação no teste ([`08_avaliacao_no_teste.ipynb`](../notebooks/08_avaliacao_no_teste.ipynb)), as melhorias testadas ([`09_melhorias.ipynb`](../notebooks/09_melhorias.ipynb)) e uma revisão do que foi encontrado. Os documentos 00 a 08 e os notebooks 01 a 07 **não foram alterados**: o que eles precisam mudar está listado na seção 6.
 >
 > Execuções de 21 e 22/10/2026. Todos os números são **agregados** da MIMIC-IV v3.1. Nenhum registro individual é mostrado.
+>
+> **Execução final (29 e 30/10):** a sequência inteira foi executada de novo com as decisões de 29/10; os resultados estão na seção 8, e as seções 1 a 5 ficam como registro da primeira execução.
+>
+> **Atualização de 29/10:** a revisão da seção 5.1 levou à decisão 23 (opção a): o t₀ do modelo de sepse passou a ser o início do episódio de SOFA ≥ 2 que contém o `sofa_time`. Os números da sepse deste documento são do t₀ antigo, e a divisão por paciente também muda (é estratificada pelos rótulos), então os do choque mudam um pouco. Ficam como registro da primeira execução.
+>
+> **Revisão dos atributos (29/10):** o modelo de sepse passou a avaliar só as janelas com SOFA < 2 (decisão 24), o peso passou a entrar pelo horário do registro, o choque perdeu as contagens de gasometria (decisão 14) e o sentido (Spearman) do SHAP foi corrigido. Os números deste documento são de antes dessas mudanças.
+>
+> **O que foi feito com esta revisão (29/10):** as opções da seção 5.1 viraram a decisão 23. Da seção 5.2: R3 virou a sensibilidade `SENSIBILIDADE_GASOMETRIA` do notebook 07 (decisão 14); R4 fica como limitação declarada; R5 foi corrigido; R2 é um cuidado de execução (salvar os notebooks antes de fechar o editor); R6 a R8 ficam como estão, pelo efeito baixo. A seção 6 foi cumprida nos documentos 00 a 08, e os números foram atualizados depois da execução final (seção 8).
 
 ## 1. O que a sequência mostrou (notebooks 02 a 05)
 
@@ -126,6 +134,8 @@ Nessas 2.095 estadias, o SOFA ≥ 2 já existia havia uma mediana de **62h**. O 
 
 A minha recomendação é **(a)**, que corrige a definição em vez de esconder os casos.
 
+**Decisão 23 (29/10): opção (a).** Implementada como a coluna `sofa_onset_time` da tabela de sepse (`src/sepse.py`) e usada como `t0_sepse` no notebook 04; a análise está no notebook 02, seção 5.5, e no [documento 04](04_definicao_da_sepse.md), seção 4.5. O recorte do notebook 09 passa a tirar as estadias em que o t₀ recuou.
+
 ### 5.2. Outros pontos
 
 | # | Onde | O que | Gravidade |
@@ -133,25 +143,48 @@ A minha recomendação é **(a)**, que corrige a definição em vez de esconder 
 | R2 | Notebook 07 | As saídas não foram salvas no arquivo (só no editor do VS Code). Salvar o notebook antes de fechar o VS Code | Alta (o registro se perde) |
 | R3 | Choque, atributos | O excesso de base mínimo é o atributo mais importante (10,6% do ganho), com o ânion gap e o pH logo atrás: são substitutos do lactato (decisão 14). A sensibilidade sem a gasometria e sem os marcadores de acidose ainda não foi feita | Média |
 | R4 | Alerta | A antecedência mediana de 15h a 26h mostra que o alerta reconhece o paciente grave, e não o momento da piora. A regra do silêncio de 6h resolve o excesso de alarmes, mas não a especificidade do momento | Média |
-| R5 | Notebook 05, seção 6 | A tabela de cobertura troca `_n` dentro dos nomes (`uti_neurologica` vira `utieurologica`, `vasopressor_no_tpred` vira `vasopressoro_tpred`) e mistura atributos que não são contagens. Corrigir: só as colunas `_n` dos blocos de medições, com `removesuffix("_n")` | Baixa (só apresentação) |
+| R5 | Notebook 05, seção 6 | (Corrigido em 29/10.) A tabela de cobertura trocava `_n` dentro dos nomes (`uti_neurologica` vira `utieurologica`, `vasopressor_no_tpred` vira `vasopressoro_tpred`) e mistura atributos que não são contagens. Corrigir: só as colunas `_n` dos blocos de medições, com `removesuffix("_n")` | Baixa (só apresentação) |
 | R6 | Notebooks 06 e 07 | A busca de hiperparâmetros (1h+) não melhorou o LightGBM padrão; pode ser reduzida | Baixa |
 | R7 | Notebook 05 | Calcula os atributos de 7,16 milhões de janelas, mas só 3,83 milhões têm rótulo | Baixa (4 minutos) |
 | R8 | Notebooks 06 e 07 | O MLflow guarda os artefatos em `notebooks/mlruns/` (relativo à pasta do notebook); hoje nenhum artefato é salvo | Baixa |
 
-## 6. O que atualizar nos documentos 00 a 08 (depois da sua revisão)
+## 6. O que atualizar nos documentos 00 a 08 (cumprido em 29 e 30/10)
 
-- **Documento 00:** a decisão 22 com a regra do alerta (silêncio de 6h); novas decisões 23 (o t₀ na borda) e 24 (atributos de contexto e limpeza na sepse); a linha do tempo de 22/10.
+- **Documento 00:** a decisão 22 com a regra do alerta (silêncio de 6h); nova decisão 25 (atributos de contexto e limpeza na sepse; o número 24 ficou com o conjunto em risco). A decisão 23 (o t₀ na borda) e a linha do tempo de 22 e 29/10 já foram registradas.
 - **Documento 04, seção 4.3:** os números da seção 1 deste documento (grupos de critérios, horários, convenções) e a seção 5.1.
 - **Documento 05:** 1.660 choques depois de 12h de UTI.
 - **Documento 06, seção 3:** a grade (3,83 milhões de janelas; 0,65% e 0,23% de positivas).
 - **Documento 08:** os resultados das seções 2 a 4 e a regra do alerta.
 - Os blocos "Resultado" dos notebooks 02 a 07.
 
-## 7. Próximos passos sugeridos
+## 7. Próximos passos sugeridos (cumpridos na execução final, seção 8)
 
-1. Decidir a opção da seção 5.1 (o t₀ na borda) e refazer o modelo de sepse; é a mudança com o maior efeito medido.
+1. Executar de novo a sequência (notebooks 02 a 09) com o t₀ da decisão 23, que é a mudança com o maior efeito medido, e atualizar este documento.
 2. A sensibilidade do choque sem a gasometria e sem os marcadores de acidose (R3).
 3. Levar ao orientador: o desempenho por estadia com o silêncio de 6h (cerca de 80% a 89% das estadias alertadas com 0,6 a 1,2 alarmes por dia), que é o resultado mais próximo do uso clínico.
+
+## 8. A execução final (29 e 30/10)
+
+Notebooks 02 a 09 executados com as decisões 19, 23, 24, 26 e 27, o peso pelo horário do registro e o choque sem as contagens de gasometria. Os números de cada etapa estão nos blocos "Resultado" dos notebooks e nos documentos 04 a 08; aqui fica a comparação com a primeira execução.
+
+| | Primeira execução (22/10) | Execução final (29 e 30/10) |
+|---|---|---|
+| Sepses (PhysioNet) | 25.188 | 25.679 (ligando o antibiótico pela internação) |
+| Sepses com t₀ depois de 12h de UTI | 3.702 (`sofa_time`) | 2.158 (início do episódio de SOFA ≥ 2) |
+| Janelas de sepse (positivas) | 3.006.792 (0,65%) | 954.080 (1,05%), só com SOFA < 2 |
+| Choques (depois de 12h) | 5.956 (1.660) | 5.987 (1.660) |
+| Janelas de choque (positivas) | 3.821.843 (0,23%) | 3.808.313 (0,23%) |
+| Sepse, teste, LightGBM: AUPRC / AUROC | 0,046 / 0,802 | 0,094 / 0,846 |
+| Choque, teste, LightGBM: AUPRC / AUROC | 0,033 / 0,917 | 0,054 / 0,926 |
+| Sepse, antes da suspeita: AUPRC / AUROC | 0,019 / 0,779 | 0,025 / 0,813 |
+| Resultado final, sepse: estadias alertadas / alarmes por dia | 79,5% / 1,2 | 85,8% / 1,25 |
+| Resultado final, choque: estadias alertadas / alarmes por dia | 88,6% / 0,6 | 88,3% / 0,50 |
+
+- **O t₀ da decisão 23** tirou os positivos artificiais da borda da janela: a AUPRC da sepse dobrou no teste. A proporção de positivos também subiu (de 0,65% para 1,05%, pelo conjunto em risco), então a comparação justa é com o acaso: 7 vezes o acaso na primeira execução, 9 vezes na final.
+- **O conjunto em risco (decisão 24)** baixou o SOFA e o qSOFA da sepse a quase o acaso (AUROC 0,56): entre os pacientes com SOFA < 2, o escore clínico não separa quem vai piorar. O modelo mantém AUROC de 0,85.
+- **As melhorias de atributos e dados (decisão 25)** voltaram a ficar dentro do ruído no teste. O que muda o uso clínico é a regra do alerta: com o silêncio de 6h, cerca de 1 alarme por dia nas estadias sem sepse e 0,5 nas sem choque.
+- **R3, a sensibilidade sem a gasometria (01/11):** o choque perde pouco sem a gasometria e os marcadores de acidose (AUPRC de 0,037 para 0,036 e AUROC de 0,912 para 0,907 na validação cruzada); o excesso de base não era um substituto do lactato do qual o modelo dependesse.
+- **R4 continua:** sem a regra, a antecedência mediana do primeiro alerta é de 7h na sepse e 13h no choque (notebook 08): o modelo ainda reconhece mais o paciente grave do que o momento exato da piora.
 
 ## Referências citadas
 - Kamran, F., Tjandra, D., Heiler, A. et al. (2024). Evaluation of sepsis prediction models before onset of treatment. *NEJM AI*, 1(3).

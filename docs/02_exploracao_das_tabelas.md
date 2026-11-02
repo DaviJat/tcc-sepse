@@ -134,9 +134,9 @@ Usar o Charlson (ou qualquer código CID) da internação atual como atributo é
 | Início do antibiótico | 71 |
 | Alta da UTI | 168 |
 
-**Tempo zero.** No modelo de sepse, o t₀ é o `sofa_time`, a primeira hora com SOFA ≥ 2 na janela da suspeita (decisão 1, [documento 04](04_definicao_da_sepse.md), seção 4). Aqui, **t₀ = 22h**. Na exploração inicial, o t₀ era o primeiro entre a suspeita e o SOFA ≥ 2, que na Paciente A também dá 22h.
+**Tempo zero.** Na exploração inicial, o t₀ era o primeiro entre a suspeita e o SOFA ≥ 2, que na Paciente A dá **22h**, o `sofa_time`. No modelo de sepse, o t₀ passou a ser o início do episódio de SOFA ≥ 2 que contém o `sofa_time` (decisões 1 e 23, [documento 04](04_definicao_da_sepse.md), seções 4.4 e 4.5). Na Paciente A, o SOFA ≥ 2 começou na hora 10 e não caiu até a hora 22, então o t₀ do modelo é **10h**: antes da primeira janela inteira (12h), e a estadia não gera janelas de sepse.
 
-**`sofa_time` não é o primeiro SOFA ≥ 2 da estadia.** O SOFA da Paciente A já era ≥ 2 desde a hora 10. A `sepsis3` só procura o SOFA ≥ 2 **dentro da janela de 48h antes a 24h depois da suspeita de infecção** (de 22h a 94h, neste caso), e a primeira hora com SOFA ≥ 2 nessa janela é 22h. A disfunção orgânica anterior fica fora da janela e não conta. Isso aconteceu também na estadia real do notebook. É uma consequência da definição, e precisa ser lembrada ao interpretar o t₀.
+**`sofa_time` não é o primeiro SOFA ≥ 2 da estadia.** O SOFA da Paciente A já era ≥ 2 desde a hora 10. A `sepsis3` só procura o SOFA ≥ 2 **dentro da janela de 48h antes a 24h depois da suspeita de infecção** (de 22h a 94h, neste caso), e a primeira hora com SOFA ≥ 2 nessa janela é 22h. A disfunção orgânica anterior fica fora da janela e não conta. Isso aconteceu também na estadia real do notebook. É uma consequência da definição: o `sofa_time` cai na borda da janela, numa hora marcada pela suspeita e não pela disfunção, e foi o que motivou a decisão 23.
 
 **O evento nem sempre aparece nos códigos CID.** Na coorte, só **32,2%** das estadias que atendem Sepsis-3 têm um código CID de sepse (CID-9 038, 995.91, 995.92, 785.52; CID-10 A40, A41, R65.2). Os códigos CID subestimam muito a sepse, o que reforça a escolha da definição clínica (Sepsis-3) em vez da administrativa.
 
@@ -248,6 +248,8 @@ O SOFA tem **três papéis diferentes**, e é importante não misturá-los:
 ```
 
 Com **horizonte de 6h** e **janela de observação de 12h**, o momento da predição é 16h (6h antes do t₀), e o modelo enxerga só as medições de 4h a 16h. A intubação (20h) acontece dentro do horizonte, e o modelo não pode vê-la.
+
+A linha do tempo usa o t₀ da exploração (o `sofa_time`, 22h) e serve para ilustrar a janela e o horizonte. Com o t₀ da decisão 23 (10h), a Paciente A não gera janelas de sepse.
 
 ### 4.10. Da janela para uma linha de tabela
 
@@ -363,7 +365,7 @@ Numa amostra de ~2% das estadias, o intervalo mediano entre duas medições cons
 Uma janela de observação curta tem muitos sinais vitais e poucos ou nenhum exame. **Metade das estadias nunca tem lactato medido na UTI.** O tratamento de valores ausentes é inevitável, e o tamanho da janela precisa levar em conta o ritmo dos exames.
 
 ### 5.2. Quando a sepse começa
-Com o t₀ definido como o primeiro entre a suspeita de infecção e o SOFA ≥ 2, a maior parte das sepses começa **antes ou logo no início** da UTI: muitos pacientes já chegam com a cultura colhida no pronto-socorro, sem histórico dentro da UTI antes do evento (ponderação S1 do [documento 03](03_variaveis_alvo_e_escores.md)). Foi o que levou o projeto, em 08/10, a ter o choque séptico como modelo principal. A revisão do t₀ e a forma como as janelas deslizantes lidam com isso estão nos documentos [04](04_definicao_da_sepse.md) (seção 4) e [06](06_janelas_e_rotulos.md) (seção 3).
+Com o t₀ definido como o primeiro entre a suspeita de infecção e o SOFA ≥ 2, a maior parte das sepses começa **antes ou logo no início** da UTI (na `sepsis3` da mimic-code, 56,0% antes da entrada e 35,8% nas primeiras 6h; só 4,8% depois de 24h): muitos pacientes já chegam com a cultura colhida no pronto-socorro, sem histórico dentro da UTI antes do evento (ponderação S1 do [documento 03](03_variaveis_alvo_e_escores.md)). Foi o que levou o projeto, em 08/10, a ter o choque séptico como modelo principal. A revisão do t₀ e a forma como as janelas deslizantes lidam com isso estão nos documentos [04](04_definicao_da_sepse.md) (seção 4) e [06](06_janelas_e_rotulos.md) (seção 3).
 
 ## 6. Vazamentos de dados identificados
 

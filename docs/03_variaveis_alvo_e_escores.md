@@ -345,7 +345,7 @@ O projeto tem **dois alvos**, em **modelos separados**:
 |---|---|---|
 | **Definição clínica** | Infecção + disfunção orgânica (SOFA ≥ 2) | Sepse + vasopressor para manter PAM ≥ 65 mmHg + lactato > 2 mmol/L, apesar de reposição volêmica adequada |
 | **Fonte nos dados** | Tabela de sepse do projeto, uma variante da `sepsis3` ([documento 04](04_definicao_da_sepse.md)) | **Não existe pronta**: derivada no notebook 03 ([documento 05](05_definicao_do_choque.md)) |
-| **Tempo zero (t₀)** | O `sofa_time`, a primeira hora com SOFA ≥ 2 na janela da suspeita (decisão 1) | O momento em que vasopressor e lactato > 2 estão presentes ao mesmo tempo |
+| **Tempo zero (t₀)** | O início do episódio de SOFA ≥ 2 que contém o `sofa_time` (decisões 1 e 23) | O momento em que vasopressor e lactato > 2 estão presentes ao mesmo tempo |
 
 Em ambos, o rótulo de cada janela é **binário**: **1** se o evento acontece **dentro do horizonte** depois do momento da predição, **0** caso contrário ([documento 06](06_janelas_e_rotulos.md)).
 
@@ -353,7 +353,7 @@ Em ambos, o rótulo de cada janela é **binário**: **1** se o evento acontece *
 
 #### O tempo zero
 
-Todas as estadias da tabela de sepse cumprem os dois critérios; o t₀ não decide **se** houve sepse, só **a partir de quando** ela é contada. A exploração começou com o **primeiro** dos dois critérios, a convenção do PhysioNet 2019 [Reyna et al. 2020], que deixa a janela de observação sempre antes de qualquer critério. Em dois terços das sepses, porém, esse primeiro critério é o pedido da cultura, um ato do médico, e o modelo passaria a prever a suspeita. O t₀ do modelo de sepse passou a ser o SOFA ≥ 2 (`sofa_time`): a análise e a literatura estão no [documento 04](04_definicao_da_sepse.md), seção 4.
+Todas as estadias da tabela de sepse cumprem os dois critérios; o t₀ não decide **se** houve sepse, só **a partir de quando** ela é contada. A exploração começou com o **primeiro** dos dois critérios, a convenção do PhysioNet 2019 [Reyna et al. 2020], que deixa a janela de observação sempre antes de qualquer critério. Em dois terços das sepses, porém, esse primeiro critério é o pedido da cultura, um ato do médico, e o modelo passaria a prever a suspeita. O t₀ do modelo de sepse passou a ser o SOFA ≥ 2 (`sofa_time`) e, depois, o início do episódio de SOFA ≥ 2 que contém o `sofa_time` (decisão 23): a análise e a literatura estão no [documento 04](04_definicao_da_sepse.md), seção 4.
 
 #### Ponderações
 
@@ -370,13 +370,14 @@ Todas as estadias da tabela de sepse cumprem os dois critérios; o t₀ não dec
 - A decisão 3 reduz o problema: com a suspeita mais restrita, a prevalência cai para 26,7% e a mortalidade sobe para 25,0%. O SOFA basal zero continua como limitação.
 
 **S4. Os negativos não são homogêneos.** As estadias fora da `sepsis3` incluem **12.001** com suspeita de infecção, mas SOFA < 2, e **41.161** sem nenhuma suspeita na UTI.
-- *Opções:* tratar todos como negativos (o padrão), ou **avaliar à parte** o grupo com suspeita sem disfunção, que é o mais difícil de separar dos positivos (decisão 4, pendente).
+- *Opções:* tratar todos como negativos (o padrão), ou **avaliar à parte** o grupo com suspeita sem disfunção, que é o mais difícil de separar dos positivos. **Decisão 4 (29/10):** todos negativos, com os alarmes do grupo com suspeita avaliados à parte no notebook 08.
 
 **S5. Só o primeiro episódio e só antibióticos iniciados na UTI.** Sepses posteriores na mesma estadia não são registradas; quem não recebeu nova prescrição na UTI não é identificado.
 - *Consequência:* alguns negativos são, na verdade, sepses não detectadas (falsos negativos no rótulo). Nas janelas deslizantes, a estadia **para de gerar exemplos no primeiro t₀**, então os episódios seguintes não entram de qualquer forma.
 
 **S6. O t₀ depende de como o SOFA e a suspeita são medidos.** O `sofa_time` só considera a janela ao redor da suspeita, e componentes do SOFA sem exame valem zero. O t₀ pode ficar **atrasado** em relação ao início real da disfunção.
 - *Consequência:* parte da "predição antecipada" pode ser, na prática, o reconhecimento de uma disfunção que já existia. Isso precisa ser discutido ao interpretar a antecedência dos alertas.
+- *Decisão 23:* o atraso pela janela da suspeita foi corrigido: o t₀ é o início do episódio de SOFA ≥ 2 que contém o `sofa_time` ([documento 04](04_definicao_da_sepse.md), seção 4.5). O atraso pelos exames que faltam continua.
 
 **S7. O que não pode virar atributo.** Tudo o que **define** a sepse: antibióticos, culturas, a `suspicion_of_infection` e as colunas da própria tabela de sepse ([documento 02](02_exploracao_das_tabelas.md), seção 6.3). O SOFA **dentro da janela de observação** pode ser usado, porque é passado.
 
@@ -404,7 +405,7 @@ Na estimativa inicial, com a `sepsis3` da mimic-code, sepse + vasopressor + lact
 
 **C5. O que não pode virar atributo.** No modelo de choque, **vasopressores e lactato fazem parte da definição** e não podem entrar como atributos, ao contrário do modelo de sepse, em que o lactato é um bom preditor. A PAM pode ser usada: a hipotensão é o que leva ao vasopressor, mas não é critério do rótulo.
 
-**C6. Parâmetros a justificar.** A tolerância de 6h entre lactato e vasopressor e a janela de 24h antes a 72h depois do t₀ da sepse são escolhas exploratórias. A versão final deve **justificar** esses valores (idealmente com base na literatura) e testar se os resultados mudam com valores diferentes (decisão 11, pendente).
+**C6. Parâmetros a justificar.** A tolerância de 6h entre lactato e vasopressor e a janela de 24h antes a 72h depois do t₀ da sepse são escolhas exploratórias. A versão final deve **justificar** esses valores (idealmente com base na literatura) e testar se os resultados mudam com valores diferentes. **Decisão 11 (29/10):** os valores ficam e são comparados com outros no notebook 03, seção 7.
 
 ## 5. Resumo
 

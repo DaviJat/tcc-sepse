@@ -8,7 +8,7 @@
 
 A `sepsis3` cruza a **suspeita de infecção** (antibiótico e cultura próximos no tempo) com o **SOFA ≥ 2** entre 48h antes e 24h depois da suspeita, com o SOFA basal assumido como zero. A construção e as limitações estão no [documento 03](03_variaveis_alvo_e_escores.md), seção 3. Na base carregada, são **41.296 estadias (43,7%)**, com mortalidade hospitalar de 18,1%, contra 7,3% sem sepse.
 
-**O problema.** Na `sepsis3`, qualquer antibiótico com qualquer cultura caracteriza suspeita de infecção. Dois procedimentos de rotina entram como suspeita: a **cefazolina** da profilaxia cirúrgica e os **swabs de rastreamento de MRSA** colhidos na admissão. Eles caracterizam a suspeita de **28,3%** das sepses, e a maioria na UTI cardiovascular (55,4% por cefazolina e 59,3% por rastreamento). Um paciente recém-operado, ventilado e com vasopressor, atende Sepsis-3 sem ter infecção.
+**O problema.** Na `sepsis3`, qualquer antibiótico com qualquer cultura caracteriza suspeita de infecção. Dois procedimentos de rotina entram como suspeita: a **cefazolina** da profilaxia cirúrgica e os **swabs de rastreamento de MRSA** colhidos na admissão. Eles caracterizam a suspeita de **28,3%** das sepses, e a maioria na UTI cardiovascular (55,5% por cefazolina e 59,2% por rastreamento). Um paciente recém-operado, ventilado e com vasopressor, atende Sepsis-3 sem ter infecção.
 
 ## 2. A definição no estilo do PhysioNet 2019 (decisões 3 e 12)
 
@@ -36,6 +36,7 @@ A `sepsis3` cruza a **suspeita de infecção** (antibiótico e cultura próximos
 - A duração conta **qualquer antibiótico IV** do paciente, porque a troca de antibiótico é comum.
 - A exceção do óbito segue Rhee et al. e Rockenschaub et al.: sem ela, os pacientes mais graves, que morrem nos primeiros dias, sairiam da sepse.
 - **Conferência:** a versão `mimic` reproduz a `mimiciv_derived.sepsis3` **exatamente**: as mesmas 41.296 estadias, sem nenhuma diferença nos horários.
+- A tabela guarda também o `sofa_onset_time`, o início do episódio de SOFA ≥ 2 que contém o `sofa_time`, que é o t₀ do modelo de sepse (seção 4.5).
 - `criar_tabela_suspeita` guarda, com os mesmos filtros, **todas** as suspeitas de infecção, inclusive as sem SOFA ≥ 2 na janela (seção 4).
 
 **O efeito:**
@@ -57,11 +58,11 @@ A `sepsis3` cruza a **suspeita de infecção** (antibiótico e cultura próximos
 - A duração vem das **prescrições**, não das administrações (`emar`), como na mimic-code.
 - Saber que o antibiótico durou 72h exige olhar 72h para frente. Isso vale para o **rótulo**, que é o gabarito, e nunca para os atributos. A população é de **pacientes cuja suspeita se confirmou como sepse**.
 
-## 3. O antibiótico iniciado antes da UTI (decisão 19, pendente)
+## 3. O antibiótico iniciado antes da UTI (decisão 19)
 
 Nas duas definições, um antibiótico só caracteriza a suspeita se a prescrição **começou durante a estadia na UTI**. A regra **não é do critério de Seymour et al. (2016)**, que usou internações inteiras: é um acréscimo da mimic-code para a MIMIC-IV, que liga a prescrição à estadia pelo horário de início (`antibiotic.sql`). A versão da mimic-code para a MIMIC-III ligava o antibiótico pela internação (`hadm_id`).
 
-Com a regra atual, o paciente que recebe o antibiótico no pronto-socorro e sobe para a UTI com a mesma prescrição, sem uma prescrição nova, fica sem suspeita e sem sepse. A variante `ligar_pela_internacao=True` liga o antibiótico iniciado antes da UTI à **próxima estadia de UTI da mesma internação**. Efeito na definição `physionet` (consultas agregadas de 18/10):
+Com a regra atual, o paciente que recebe o antibiótico no pronto-socorro e sobe para a UTI com a mesma prescrição, sem uma prescrição nova, fica sem suspeita e sem sepse. A variante `ligar_pela_internacao=True` liga o antibiótico iniciado antes da UTI à **próxima estadia de UTI da mesma internação**. Efeito na definição `physionet` (notebook 02, seção 4):
 
 | | Regra atual | Ligando pela internação |
 |---|---:|---:|
@@ -69,11 +70,11 @@ Com a regra atual, o paciente que recebe o antibiótico no pronto-socorro e sobe
 | Mortalidade hospitalar das sepses | 25,0% | 24,9% |
 | Estadias com choque | 5.956 | 5.987 |
 
-- Nenhuma sepse sai. As 491 novas têm todas o t₀ (o primeiro critério) antes da entrada na UTI.
-- 1.311 sepses ficam com a suspeita mais cedo (mediana de 4,8h).
+- Nenhuma sepse sai. As 491 novas têm todas o t₀ (o primeiro critério) antes da entrada na UTI, e a mortalidade hospitalar delas é de 19,8%.
+- 1.318 sepses ficam com a suspeita mais cedo (mediana de 5,5h), e 23 mudam de `sofa_time`.
 - No desenho por estadia, o modelo de choque não mudava (1.124 positivos). No desenho atual, o efeito sobre as janelas é medido no notebook 02, seção 4, e no notebook 04 com `LIGAR_PELA_INTERNACAO = True`.
 
-A decisão fica pendente. O parâmetro `LIGAR_PELA_INTERNACAO`, nos notebooks 02 a 07, troca a tabela usada (sufixo `_internacao`).
+**Decisão 19 (29/10): ligar pela internação.** A regra atual não vem do critério validado do Sepsis-3, e a variante só acrescenta sepses (nenhuma sai), as dos pacientes que chegam à UTI já com o antibiótico. `LIGAR_PELA_INTERNACAO = True` é o padrão nos notebooks 02 a 09 (tabelas e arquivos com o sufixo `_internacao`); `False` fica como sensibilidade.
 
 ## 4. Quando a sepse começa (decisão 1)
 
@@ -81,15 +82,15 @@ A decisão fica pendente. O parâmetro `LIGAR_PELA_INTERNACAO`, nos notebooks 02
 
 O Sepsis-3 define a sepse (infecção + SOFA ≥ 2), mas **não define quando ela começa** [Singer et al. 2016]. Seymour et al. (2016) definem só o início da **infecção**, como o primeiro entre o antibiótico e a cultura. A primeira escolha do projeto foi o **primeiro** entre a suspeita de infecção e o SOFA ≥ 2, a convenção do PhysioNet 2019. Nessa convenção, quem define o t₀ é, na maior parte das vezes, a suspeita:
 
-| O que define o t₀ | `physionet` | `mimic` |
+| O que define o t₀ | `physionet` (ligando pela internação) | `mimic` |
 |---|---:|---:|
-| **Suspeita de infecção** | **67,1%** | 78,5% |
-|   pela cultura | 63,9% | 71,3% |
-|   pelo antibiótico | 3,2% | 7,2% |
-| SOFA ≥ 2 | 30,5% | 19,4% |
-| Empate | 2,4% | 2,1% |
+| **Suspeita de infecção** | **69,3%** | 78,5% |
+|   pela cultura | 60,5% | 71,3% |
+|   pelo antibiótico | 8,8% | 7,2% |
+| SOFA ≥ 2 | 28,6% | 19,4% |
+| Empate | 2,1% | 2,1% |
 
-A suspeita é marcada por um **ato do médico**: pedir a cultura ou prescrever o antibiótico. Com esse t₀, o modelo de sepse aprende, em dois terços dos casos, a prever **quando o médico vai suspeitar**, e o alerta chegaria quando a equipe já está pensando em infecção.
+A suspeita é marcada por um **ato do médico**: pedir a cultura ou prescrever o antibiótico. Com esse t₀, o modelo de sepse aprende, em sete de cada dez casos, a prever **quando o médico vai suspeitar**, e o alerta chegaria quando a equipe já está pensando em infecção.
 
 ### 4.2. As três convenções na literatura
 
@@ -112,31 +113,67 @@ O notebook 02 (seção 5) olha para os dois critérios em **todas** as estadias,
 - **cinco grupos:** nenhum critério, só SOFA ≥ 2, só suspeita de infecção, os dois fora da janela e sepse. O SOFA ≥ 2 sozinho é comum (o basal é assumido como zero, e uma disfunção crônica já pontua) e não é sepse;
 - **quando cada critério aparece:** o primeiro SOFA ≥ 2 das estadias sem sepse, o `sofa_time` das sepses e a **confirmação** da sepse (o momento em que cultura, antibiótico e SOFA ≥ 2 estão presentes);
 - **a ordem entre a suspeita e o SOFA ≥ 2** nas sepses e o tempo entre o SOFA ≥ 2 e a confirmação;
-- **quantas sepses deixam histórico na UTI** (t₀ depois de 12h) em cada convenção.
+- **o t₀ na borda da janela:** quantas sepses têm o `sofa_time` na borda da janela da suspeita, com o SOFA ≥ 2 já presente, e quanto o t₀ recua até o início do episódio (seção 4.5);
+- **quantas sepses deixam histórico na UTI** (t₀ depois de 12h) em cada convenção, com o H1 no `sofa_time` e no início do episódio.
 
-Os números são registrados no notebook depois da execução.
+**Resultado** (25.679 sepses, ligando o antibiótico pela internação):
+
+| Grupo de estadias | % das estadias | Mortalidade hospitalar |
+|---|---:|---:|
+| Nenhum critério | 15,8 | 2,8% |
+| Só SOFA ≥ 2 | 49,6 | 7,4% |
+| Só suspeita | 2,3 | 4,1% |
+| Os dois, fora da janela | 5,0 | 20,5% |
+| Sepse | 27,2 | 24,9% |
+
+- **O SOFA ≥ 2 sozinho é comum:** 77.310 estadias têm SOFA ≥ 2 em algum momento, e só 33,2% delas viram sepse.
+- **Quando cada critério aparece:** o `sofa_time` das sepses tem mediana de 1,8h depois da entrada (14,4% a partir de 12h); o primeiro SOFA ≥ 2 das estadias sem sepse, de 3,3h (16,7% a partir de 12h); a confirmação da sepse, de 6,0h (35,6% a partir de 12h).
+- **A ordem:** o SOFA ≥ 2 vem antes da suspeita em 28,6% das sepses, e a confirmação chega, na mediana, 2,0h depois do SOFA ≥ 2 (percentis 25 e 75: 0h e 19h).
+- **A borda da janela:** em 9,9% das sepses o SOFA ≥ 2 já existia antes do `sofa_time`; o t₀ recua em 2.322 sepses (9,0%), todas na borda (seção 4.5).
+- **Sepses com t₀ depois de 12h de UTI:** 2.158 com o início do episódio de SOFA ≥ 2, 3.695 com o `sofa_time`, 2.837 com o primeiro dos dois critérios e 4.757 com a suspeita. Na suspeita e no primeiro dos dois, cerca de 60% dos t₀ ficam antes da entrada na UTI.
 
 ### 4.4. A decisão: H1 no modelo de sepse
 
 | Modelo | t₀ da sepse | Motivo |
 |---|---|---|
-| **Sepse** | **H1: `sofa_time`**, com a suspeita como condição para a estadia ser sepse | O alvo passa a ser o surgimento da disfunção orgânica, que é o que o Sepsis-3 chama de sepse, e não o momento em que o médico suspeita |
+| **Sepse** | **H1: o início do episódio de SOFA ≥ 2 que contém o `sofa_time`** (decisão 23), com a suspeita como condição para a estadia ser sepse | O alvo passa a ser o surgimento da disfunção orgânica, que é o que o Sepsis-3 chama de sepse, e não o momento em que o médico suspeita |
 | **Choque** | H3, só como âncora | O alvo é o choque, não a sepse: o t₀ da sepse só marca o período em que o choque é procurado (documento 05) |
 
 **Limitações de H1:**
-- o `sofa_time` é a primeira hora com SOFA ≥ 2 **dentro da janela** da suspeita: quando a disfunção começa mais de 48h antes da suspeita, as horas anteriores ficam de fora, e a janela de observação do positivo pode já conter SOFA ≥ 2;
-- nas sepses em que o SOFA ≥ 2 vem antes da suspeita, o rótulo positivo depende de uma suspeita que ainda vai chegar. Por isso o notebook 06 avalia também só as janelas anteriores a qualquer suspeita de infecção (decisão 22).
+- com o SOFA basal assumido como zero, uma disfunção crônica já conta como SOFA ≥ 2, e o episódio pode ter começado antes da entrada na UTI; esses casos não geram janelas positivas;
+- as horas com SOFA ≥ 2 não são avaliadas pelo modelo de sepse (decisão 24): a sepse só pode começar numa hora em que o SOFA ainda está abaixo de 2. O modelo responde quem, entre os pacientes sem disfunção, vai começar uma sepse; o paciente que já tem disfunção e desenvolve uma infecção fica fora dele;
+- nas sepses em que o SOFA ≥ 2 vem antes da suspeita, o rótulo positivo depende de uma suspeita que ainda vai chegar. Isso não é vazamento (os atributos só usam o passado, e nenhum vem da suspeita), mas o modelo precisa separar, pelo que vê antes, a piora que vai ser tratada como infecção da que não vai. Por isso o notebook 06 avalia também só as janelas anteriores a qualquer suspeita de infecção (decisão 22).
 
-## 5. Os negativos do modelo de sepse (decisão 4, pendente)
+### 4.5. O t₀ na borda da janela (decisão 23)
 
-Os negativos do modelo de sepse incluem as estadias com suspeita de infecção sem SOFA ≥ 2 na janela, que são as mais difíceis de separar dos positivos, e as estadias sem nenhuma suspeita. O padrão é tratá-las juntas; a alternativa é avaliar o grupo com suspeita à parte. Pendente.
+**O problema.** O `sofa_time` é a primeira hora com SOFA ≥ 2 **dentro** da janela de 48h antes a 24h depois da suspeita. Quando o paciente já tinha SOFA ≥ 2 antes de a janela começar, o `sofa_time` cai exatamente na **borda**, 48h antes da suspeita, numa hora em que nada muda no paciente. Na primeira execução (21/10), era o caso de **57%** das sepses com o t₀ depois de 12h de UTI (2.095 de 3.702), com o SOFA ≥ 2 presente havia uma mediana de **62h** ([documento 09](09_resultados_revisao_e_melhorias.md), seção 5.1).
+
+Um exemplo, com o horizonte de 6h: o SOFA sobe para 3 na hora 5 de UTI e fica em 3; a cultura é pedida na hora 100. A janela da suspeita começa na hora 52, e o `sofa_time` é 52. As janelas das horas 46 a 51 ficam positivas e as das horas 45 para trás, negativas, com a paciente exatamente igual em todas elas. O que separa o 0 do 1 é a distância até a cultura, que o modelo não vê e não tem como prever. Se a cultura fosse pedida na hora 110, os positivos seriam as horas 56 a 61.
+
+Isso não é vazamento: o rótulo usa o futuro, como todo rótulo, e os atributos não. É **ruído no rótulo**: o positivo fica num lugar arbitrário, o modelo recebe janelas iguais com rótulos diferentes, e o desempenho cai. No teste da primeira execução, sem essas estadias, o LightGBM subiu de AUPRC 0,046 para 0,068 e de AUROC 0,80 para 0,85.
+
+**A decisão: o t₀ é o início do episódio de SOFA ≥ 2 que contém o `sofa_time`** (`sofa_onset_time`, em `src/sepse.py`): a primeira hora com SOFA ≥ 2 depois da última hora com SOFA < 2.
+
+- Nas sepses em que o `sofa_time` não está na borda, a hora anterior a ele está dentro da janela e tem SOFA < 2: os dois são **iguais**, e nada muda.
+- Nas sepses da borda, o t₀ recua até a hora em que o SOFA de fato passou a 2. No exemplo, para a hora 5: a sepse começou antes de 12h de UTI e a estadia não gera janelas de sepse (decisão 2), como qualquer paciente que chega doente.
+- Como o `sofa_24hours` é o pior valor das últimas 24h, um SOFA ≥ 2 dura pelo menos 24h, e oscilações curtas não partem o episódio.
+- **A divisão do trabalho entre os critérios:** a suspeita decide **se** a estadia é sepse; o SOFA decide **quando** ela começa. O t₀ passa a ser sempre uma mudança observável no paciente.
+- **O choque não muda:** a âncora do período de busca continua sendo o primeiro entre a suspeita e o `sofa_time` (documento 05). A divisão por paciente muda, porque é estratificada pelos rótulos dos dois alvos (documento 06, seção 5).
+
+**Resultado (notebook 02, seção 5.5):** o t₀ recua em **2.322 sepses (9,0%)**, todas com o `sofa_time` na borda da janela, com recuo mediano de 37h (percentis 25 e 75: 16h e 77h). Em 1.537 delas, o t₀ passa para antes de 12h de UTI, e a estadia deixa de gerar janelas positivas. Com o início do episódio, 2.158 sepses têm o t₀ a partir de 12h de UTI, contra 3.695 com o `sofa_time`.
+
+**Alternativas consideradas:** excluir as sepses da borda como rótulo incerto (perde casos e esconde o problema) ou manter o `sofa_time` e declarar a limitação (mantém o ruído).
+
+## 5. Os negativos do modelo de sepse (decisão 4)
+
+Os negativos do modelo de sepse incluem as estadias com suspeita de infecção sem SOFA ≥ 2 na janela, que são as mais difíceis de separar dos positivos, e as estadias sem nenhuma suspeita. **Decisão 4 (29/10):** as duas ficam como negativas, que é o padrão, e o notebook 08 mostra à parte os alarmes nas estadias com suspeita sem sepse, contra as estadias sem nenhuma suspeita. Com o conjunto em risco (decisão 24), as horas com SOFA ≥ 2 dessas estadias já não entram no modelo.
 
 ## 6. Resumo
 
-- **Definição da sepse (decisão 3):** estilo PhysioNet 2019, com antibiótico IV mantido por 72h e hemocultura. São 25.188 sepses (26,7% das estadias), com mortalidade de 25,0%. A `sepsis3` da mimic-code fica como sensibilidade.
+- **Definição da sepse (decisão 3):** estilo PhysioNet 2019, com antibiótico IV mantido por 72h e hemocultura. São 25.188 sepses (26,7% das estadias), com mortalidade de 25,0%; com o antibiótico ligado pela internação (decisão 19), 25.679 (27,2%), com mortalidade de 24,9%. A `sepsis3` da mimic-code fica como sensibilidade.
 - **Janela do SOFA (decisão 12):** a da mimic-code, 48h antes a 24h depois da suspeita.
-- **Antibiótico iniciado antes da UTI (decisão 19):** pendente; ligar pela internação acrescenta 491 sepses.
-- **t₀ do modelo de sepse (decisão 1):** o SOFA ≥ 2 (`sofa_time`), porque, com o primeiro dos dois critérios, o modelo previa o pedido da cultura em dois terços dos casos.
+- **Antibiótico iniciado antes da UTI (decisão 19):** conta, ligado à próxima estadia da mesma internação; acrescenta 491 sepses.
+- **t₀ do modelo de sepse (decisões 1 e 23):** o SOFA ≥ 2, porque, com o primeiro dos dois critérios, o modelo previa o pedido da cultura em sete de cada dez casos; no início do episódio de SOFA ≥ 2 que contém o `sofa_time`, porque, quando a disfunção vinha de antes, o `sofa_time` era só a borda da janela da suspeita.
 
 ## Referências citadas
 - Cohen, S. N. et al. (2024). Subtle variation in sepsis-III definitions markedly influences predictive performance within and across methods. *Scientific Reports*, 14:1920.

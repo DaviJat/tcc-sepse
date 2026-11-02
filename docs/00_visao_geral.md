@@ -10,8 +10,8 @@ Dois modelos, o mesmo desenho:
 
 | | Modelo de sepse | Modelo de choque séptico |
 |---|---|---|
-| Evento | Sepse (Sepsis-3), com o início na primeira hora com SOFA ≥ 2 na janela da suspeita de infecção | Choque séptico: sepse + vasopressor + lactato > 2 mmol/L |
-| População | Todas as estadias de UTI de adultos | Todas as estadias de UTI de adultos |
+| Evento | Sepse (Sepsis-3): suspeita de infecção + SOFA ≥ 2 entre 48h antes e 24h depois dela; o início é a hora em que começou o episódio de SOFA ≥ 2 | Choque séptico: sepse + vasopressor + lactato > 2 mmol/L |
+| População | Todas as estadias de UTI de adultos, nas horas com SOFA < 2 (decisão 24) | Todas as estadias de UTI de adultos |
 | Exemplos | Uma janela por hora de cada estadia, até o evento ou a saída | Idem |
 | Referências clínicas | SOFA e qSOFA no momento da predição | Idem |
 
@@ -29,6 +29,7 @@ Cada etapa tem um notebook, que faz as análises e gera os gráficos, e um docum
 | Janelas e rótulos | [04](../notebooks/04_janelas_e_rotulos.ipynb) | [06](06_janelas_e_rotulos.md) | Que exemplos cada estadia gera, e qual é a resposta certa? |
 | Atributos | [05](../notebooks/05_atributos_das_janelas.ipynb) | [07](07_atributos.md) | O que o modelo sabe do paciente em cada janela? |
 | Modelos | [06](../notebooks/06_modelos_sepse.ipynb) e [07](../notebooks/07_modelos_choque.ipynb) | [08](08_modelagem_e_avaliacao.md) | Os modelos antecipam o evento melhor que os escores clínicos? |
+| Teste e melhorias | [08](../notebooks/08_avaliacao_no_teste.ipynb) e [09](../notebooks/09_melhorias.ipynb) | [09](09_resultados_revisao_e_melhorias.md) | Como os modelos se saem no teste? O que melhora o alerta? |
 
 O código compartilhado fica em `src/`:
 
@@ -53,6 +54,9 @@ O código compartilhado fica em `src/`:
 | 15/10 | Atributos (seis blocos) e primeiros modelos do choque, por estadia | 13 a 18 |
 | 18/10 | Revisão da suspeita de infecção: o antibiótico iniciado antes da UTI e o **t₀ da sepse**, que em dois terços dos casos era o pedido da cultura | 19 |
 | 21/10 | O t₀ do modelo de sepse passa a ser o SOFA ≥ 2. **Reestruturação**: janelas deslizantes horárias para os dois alvos, e o choque passa a ser previsto entre todas as estadias de UTI | 1, 7, 10, 20, 21, 22 |
+| 21 e 22/10 | Primeira execução completa, teste, melhorias e revisão ([documento 09](09_resultados_revisao_e_melhorias.md)): em 57% dos positivos da sepse, o t₀ era a borda da janela da suspeita | — |
+| 29/10 | O t₀ do modelo de sepse passa a ser o **início do episódio de SOFA ≥ 2** que contém o `sofa_time`. Revisão dos atributos: o modelo de sepse passa a avaliar só as janelas com SOFA < 2 (**conjunto em risco**), o peso entra pelo horário do registro e o choque perde as contagens de gasometria. As pendências são decididas: o antibiótico iniciado antes da UTI passa a contar, os parâmetros do choque são comparados, o vasopressor em curso e as suspeitas sem sepse são avaliados à parte, e entra a calibração | 1, 4, 11, 14, 19, 22, 23, 24, 25, 26, 27 |
+| 29 e 30/10 | **Execução final** dos notebooks 02 a 09 ([documento 09](09_resultados_revisao_e_melhorias.md), seção 8): a comparação dos parâmetros do choque mantém a decisão 11; no teste, o LightGBM tem AUPRC de 0,094 na sepse e 0,054 no choque (9 e 25 vezes o acaso); com o silêncio de 6h, o alerta pega 86% das sepses e 88% dos choques, com 1,25 e 0,50 alarmes por dia. O desenho fica congelado | 11, 25, 27 |
 
 A versão anterior à reestruturação (notebooks por estadia, documentos 04 a 06 antigos) está na branch `backup-antes-da-reestruturacao`.
 
@@ -60,39 +64,206 @@ A versão anterior à reestruturação (notebooks por estadia, documentos 04 a 0
 
 Situações: **adotada**; **revista** (mudou ao longo do projeto; vale a escolha atual); **substituída** (deixou de se aplicar por outra decisão); **pendente**.
 
-| # | Decisão | Escolha atual | Situação | Alternativa / sensibilidade | Referências | Detalhes |
-|---|---|---|---|---|---|---|
-| 1 | t₀ da sepse | **Modelo de sepse:** a primeira hora com SOFA ≥ 2 na janela da suspeita (`sofa_time`). **Choque:** o primeiro entre a suspeita e o SOFA ≥ 2, só como âncora do período de busca | Revista em 21/10 (era o primeiro dos dois nos dois modelos) | O primeiro dos dois no modelo de sepse | Cohen et al. 2024; Kamran et al. 2024; Reyna et al. 2020 | Doc 04, seção 4 |
-| 2 | Eventos que começam antes ou logo no início da UTI | Não geram janelas daquele alvo: só há janela inteira depois de 12h de UTI | Revista em 21/10 (no desenho por estadia, eram excluídos e motivaram o foco no choque) | — | — | Doc 06, seção 3 |
-| 3 | Definição da sepse (profilaxia e rastreamento) | Estilo PhysioNet 2019: antibiótico IV mantido por 72h (ou até o óbito) e hemocultura | Adotada | A `sepsis3` da mimic-code (`DEFINICAO_SEPSE = "mimic"`) | Reyna et al. 2020; Rockenschaub et al. 2023; Rhee et al. 2017; Seymour et al. 2016 | Doc 04, seção 2 |
-| 4 | Estadias com suspeita de infecção sem disfunção | Negativas no modelo de sepse | Pendente: avaliar à parte | — | — | Doc 04, seção 5 |
-| 5 | Reposição volêmica no choque | Não verificada; declarada como limitação | Adotada | Exigir um volume mínimo de fluidos | — | Doc 05, seção 1 |
-| 6 | Lactato no choque | Exigido; as sepses com vasopressor e nenhum lactato medido ficam "sem choque" | Adotada | Sem essas estadias (`SENSIBILIDADE_LACTATO`) | Shankar-Hari et al. 2016 | Doc 05, seção 3 |
-| 7 | População do modelo de choque | Todas as estadias de UTI | Revista em 21/10 (eram só as sepses) | — | — | Doc 05, seção 5 |
-| 8 | Escores de referência | SOFA e qSOFA no momento da predição | Adotada | NEWS/MEWS (sugeridos, não implementados) | Seymour et al. 2016; Vincent et al. 1996 | Doc 08, seção 4 |
-| 9 | Momento da predição dos negativos | Amostragem pelo conjunto de risco, até 10 por positivo | Substituída pela 20 | — | Lubin e Gail 1984 | Doc 06, seção 2 |
-| 10 | Início da avaliação no choque | Desde o primeiro critério da sepse | Substituída pela 7 revista: todas as estadias são avaliadas desde 12h de UTI | — | — | Doc 05, seção 5 |
-| 11 | Parâmetros do choque | Tolerância de 6h entre lactato e vasopressor; busca de 24h antes a 72h depois do t₀ da sepse | Pendente: justificar e testar outros valores | 3h e 12h; outros períodos | — | Doc 05, seção 1 |
-| 12 | Janela do SOFA na definição da sepse | A da mimic-code: SOFA ≥ 2 de 48h antes a 24h depois da suspeita | Adotada | A do PhysioNet (24h antes a 12h depois, aumento de 2) | Seymour et al. 2016 | Doc 04, seção 2 |
-| 13 | Atraso do resultado dos exames | Os exames entram pelo horário do resultado (`storetime`); a gasometria, pela coleta | Adotada | — | — | Doc 07, seção 2 |
-| 14 | Gasometria no modelo de choque | Entra sem o lactato | Adotada | Sem a gasometria inteira e sem os marcadores de acidose | — | Doc 07, seção 4 |
-| 15 | Valores fisiologicamente impossíveis | Descartados antes do resumo (a medição vira ausente) | Adotada | — | van de Water et al. 2024; Harutyunyan et al. 2019 | Doc 07, seção 3 |
-| 16 | SOFA como atributo no choque | Sem o componente cardiovascular (que pontua pelo vasopressor) e sem o total | Adotada | — | — | Doc 07, seção 4 |
-| 17 | Janela dos exames | 24h; os outros blocos usam 12h | Adotada | 12h | — | Doc 07, seção 2 |
-| 18 | Seleção de atributos e hiperparâmetros | Seleção progressiva por blocos e busca aleatória, na validação cruzada do treino | Adotada | — | Bergstra e Bengio 2012 | Doc 08, seção 3 |
-| 19 | Antibiótico iniciado antes da UTI | Só conta o antibiótico iniciado na UTI, como na mimic-code | Pendente: ligar pela internação está medido | `LIGAR_PELA_INTERNACAO = True` | Seymour et al. 2016 | Doc 04, seção 3 |
-| 20 | Forma dos exemplos | Janelas deslizantes: uma janela por hora de cada estadia | Adotada em 21/10, no lugar de um exemplo por estadia | — | Reyna et al. 2020 | Doc 06, seção 2 |
-| 21 | Desbalanceamento no treino | Todas as janelas positivas e 5% das negativas, sorteadas de forma uniforme; peso 1 / fração nas métricas | Adotada | Outras frações | — | Doc 06, seção 6 |
-| 22 | Avaliação | Por janela (AUPRC, AUROC) e por estadia (antecedência do alerta, alarmes por dia); na sepse, também só antes da suspeita de infecção | Adotada | — | Kamran et al. 2024 | Doc 08, seção 5 |
+| Situação | Decisões |
+|---|---|
+| Adotada | 3, 4, 5, 6, 8, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27 |
+| Revista | 1, 2, 7, 14, 22 |
+| Substituída | 9, 10 |
+| Pendente | nenhuma |
+
+### Decisão 1: t₀ da sepse
+
+- **Escolha atual:** **modelo de sepse:** o SOFA ≥ 2 (H1), no início do episódio (decisão 23). **Choque:** o primeiro entre a suspeita e o `sofa_time`, só como âncora do período de busca.
+- **Situação:** revista em 21/10 (era o primeiro dos dois nos dois modelos) e em 29/10 (decisão 23).
+- **Alternativa:** o primeiro dos dois no modelo de sepse.
+- **Referências:** Cohen et al. 2024; Kamran et al. 2024; Reyna et al. 2020.
+- **Detalhes:** [documento 04](04_definicao_da_sepse.md), seção 4.
+
+### Decisão 2: eventos que começam antes ou logo no início da UTI
+
+- **Escolha atual:** não geram janelas daquele alvo: só há janela inteira depois de 12h de UTI.
+- **Situação:** revista em 21/10 (no desenho por estadia, eram excluídos e motivaram o foco no choque).
+- **Detalhes:** [documento 06](06_janelas_e_rotulos.md), seção 3.
+
+### Decisão 3: definição da sepse (profilaxia e rastreamento)
+
+- **Escolha atual:** estilo PhysioNet 2019: antibiótico IV mantido por 72h (ou até o óbito) e hemocultura.
+- **Situação:** adotada.
+- **Alternativa:** a `sepsis3` da mimic-code (`DEFINICAO_SEPSE = "mimic"`).
+- **Referências:** Reyna et al. 2020; Rockenschaub et al. 2023; Rhee et al. 2017; Seymour et al. 2016.
+- **Detalhes:** [documento 04](04_definicao_da_sepse.md), seção 2.
+
+### Decisão 4: estadias com suspeita de infecção sem disfunção
+
+- **Escolha atual:** negativas no modelo de sepse; o teste mostra à parte os alarmes nessas estadias, contra as estadias sem nenhuma suspeita.
+- **Situação:** adotada em 29/10.
+- **Detalhes:** [documento 04](04_definicao_da_sepse.md), seção 5.
+
+### Decisão 5: reposição volêmica no choque
+
+- **Escolha atual:** não verificada; declarada como limitação.
+- **Situação:** adotada.
+- **Alternativa:** exigir um volume mínimo de fluidos.
+- **Detalhes:** [documento 05](05_definicao_do_choque.md), seção 1.
+
+### Decisão 6: lactato no choque
+
+- **Escolha atual:** exigido; as sepses com vasopressor e nenhum lactato medido ficam "sem choque".
+- **Situação:** adotada.
+- **Alternativa:** sem essas estadias (`SENSIBILIDADE_LACTATO`).
+- **Referências:** Shankar-Hari et al. 2016.
+- **Detalhes:** [documento 05](05_definicao_do_choque.md), seção 3.
+
+### Decisão 7: população do modelo de choque
+
+- **Escolha atual:** todas as estadias de UTI.
+- **Situação:** revista em 21/10 (eram só as sepses).
+- **Detalhes:** [documento 05](05_definicao_do_choque.md), seção 5.
+
+### Decisão 8: escores de referência
+
+- **Escolha atual:** SOFA e qSOFA no momento da predição.
+- **Situação:** adotada.
+- **Alternativa:** NEWS/MEWS (sugeridos, não implementados).
+- **Referências:** Seymour et al. 2016; Vincent et al. 1996.
+- **Detalhes:** [documento 08](08_modelagem_e_avaliacao.md), seção 4.
+
+### Decisão 9: momento da predição dos negativos
+
+- **Escolha atual:** amostragem pelo conjunto de risco, até 10 por positivo.
+- **Situação:** substituída pela 20.
+- **Referências:** Lubin e Gail 1984.
+- **Detalhes:** [documento 06](06_janelas_e_rotulos.md), seção 2.
+
+### Decisão 10: início da avaliação no choque
+
+- **Escolha atual:** desde o primeiro critério da sepse.
+- **Situação:** substituída pela 7 revista: todas as estadias são avaliadas desde 12h de UTI.
+- **Detalhes:** [documento 05](05_definicao_do_choque.md), seção 5.
+
+### Decisão 11: parâmetros do choque
+
+- **Escolha atual:** tolerância de 6h entre lactato e vasopressor; busca de 24h antes a 72h depois do t₀ da sepse. Comparados com 3h e 12h de tolerância e com as buscas de 12h antes a 48h depois e de 48h antes a 96h depois (notebook 03, seção 7).
+- **Situação:** adotada em 29/10 e mantida pela comparação: nas alternativas, os choques vão de 5.565 a 6.231 (5.987 no principal) e a mortalidade de 45,6% a 46,5% (46,1%).
+- **Alternativa:** 3h e 12h; outros períodos.
+- **Detalhes:** [documento 05](05_definicao_do_choque.md), seção 1.
+
+### Decisão 12: janela do SOFA na definição da sepse
+
+- **Escolha atual:** a da mimic-code: SOFA ≥ 2 de 48h antes a 24h depois da suspeita.
+- **Situação:** adotada.
+- **Alternativa:** a do PhysioNet (24h antes a 12h depois, aumento de 2).
+- **Referências:** Seymour et al. 2016.
+- **Detalhes:** [documento 04](04_definicao_da_sepse.md), seção 2.
+
+### Decisão 13: atraso do resultado dos exames
+
+- **Escolha atual:** os exames entram pelo horário do resultado (`storetime`); a gasometria, pela coleta.
+- **Situação:** adotada.
+- **Detalhes:** [documento 07](07_atributos.md), seção 2.
+
+### Decisão 14: gasometria no modelo de choque
+
+- **Escolha atual:** entra sem o lactato e sem as contagens de gasometria (`ph_n`, `excesso_base_n`, `pao2_n`, `paco2_n`, `pao2_fio2_n`), que dizem se o lactato foi medido.
+- **Situação:** revista em 29/10 (as contagens entravam).
+- **Alternativa:** sem a gasometria inteira e sem os marcadores de acidose. Testada em 01/11 (notebook 07): AUPRC de 0,036 e AUROC de 0,907 na validação cruzada, contra 0,037 e 0,912; o modelo não depende desses marcadores.
+- **Detalhes:** [documento 07](07_atributos.md), seção 4.
+
+### Decisão 15: valores fisiologicamente impossíveis
+
+- **Escolha atual:** descartados antes do resumo (a medição vira ausente).
+- **Situação:** adotada.
+- **Referências:** van de Water et al. 2024; Harutyunyan et al. 2019.
+- **Detalhes:** [documento 07](07_atributos.md), seção 3.
+
+### Decisão 16: SOFA como atributo no choque
+
+- **Escolha atual:** sem o componente cardiovascular (que pontua pelo vasopressor) e sem o total.
+- **Situação:** adotada.
+- **Detalhes:** [documento 07](07_atributos.md), seção 4.
+
+### Decisão 17: janela dos exames
+
+- **Escolha atual:** 24h; os outros blocos usam 12h.
+- **Situação:** adotada.
+- **Alternativa:** 12h.
+- **Detalhes:** [documento 07](07_atributos.md), seção 2.
+
+### Decisão 18: seleção de atributos e hiperparâmetros
+
+- **Escolha atual:** seleção progressiva por blocos e busca aleatória, na validação cruzada do treino.
+- **Situação:** adotada.
+- **Referências:** Bergstra e Bengio 2012.
+- **Detalhes:** [documento 08](08_modelagem_e_avaliacao.md), seção 3.
+
+### Decisão 19: antibiótico iniciado antes da UTI
+
+- **Escolha atual:** o antibiótico iniciado antes da UTI conta, ligado à próxima estadia de UTI da mesma internação (`LIGAR_PELA_INTERNACAO = True`).
+- **Situação:** adotada em 29/10 (até então, só contava o iniciado na UTI).
+- **Alternativa:** a regra da mimic-code, só o antibiótico iniciado na UTI (`LIGAR_PELA_INTERNACAO = False`), como sensibilidade.
+- **Referências:** Seymour et al. 2016.
+- **Detalhes:** [documento 04](04_definicao_da_sepse.md), seção 3.
+
+### Decisão 20: forma dos exemplos
+
+- **Escolha atual:** janelas deslizantes: uma janela por hora de cada estadia.
+- **Situação:** adotada em 21/10, no lugar de um exemplo por estadia.
+- **Referências:** Reyna et al. 2020.
+- **Detalhes:** [documento 06](06_janelas_e_rotulos.md), seção 2.
+
+### Decisão 21: desbalanceamento no treino
+
+- **Escolha atual:** todas as janelas positivas e 5% das negativas, sorteadas de forma uniforme; peso 1 / fração nas métricas.
+- **Situação:** adotada.
+- **Alternativa:** outras frações.
+- **Detalhes:** [documento 06](06_janelas_e_rotulos.md), seção 6.
+
+### Decisão 22: avaliação
+
+- **Escolha atual:** por janela (AUPRC, AUROC e calibração, com o escore corrigido da subamostragem) e por estadia (antecedência do alerta, alarmes por dia), com o alerta silenciado por 6h depois de cada alarme. Recortes: a sepse só antes da suspeita de infecção e nas estadias com suspeita sem sepse (decisão 4); o choque sem os rótulos incertos do lactato (decisão 6) e com e sem vasopressor em curso (decisão 26). O teste da execução de 29/10 é a avaliação final: depois dele, o desenho ficou congelado.
+- **Situação:** revista em 29/10 (entraram a regra do alerta do notebook 09, a calibração e os recortes das decisões 4 e 26).
+- **Referências:** Kamran et al. 2024.
+- **Detalhes:** [documento 08](08_modelagem_e_avaliacao.md), seção 5.
+
+### Decisão 23: t₀ da sepse quando o SOFA ≥ 2 vem de antes da janela da suspeita
+
+- **Escolha atual:** o início do episódio contínuo de SOFA ≥ 2 que contém o `sofa_time` (`sofa_onset_time`); nas outras sepses, é o próprio `sofa_time`.
+- **Situação:** adotada em 29/10.
+- **Alternativa:** excluir essas sepses como rótulo incerto; manter o `sofa_time` e declarar a limitação.
+- **Detalhes:** [documento 04](04_definicao_da_sepse.md), seção 4.5; [documento 09](09_resultados_revisao_e_melhorias.md), seção 5.1.
+
+### Decisão 24: conjunto em risco da sepse
+
+- **Escolha atual:** as janelas com SOFA total ≥ 2 no momento da predição ficam sem rótulo de sepse; o modelo de sepse só avalia quem ainda pode começar um episódio de SOFA ≥ 2.
+- **Situação:** adotada em 29/10.
+- **Alternativa:** manter essas janelas como negativas (67% das negativas, com 0,03% de positivas).
+- **Detalhes:** [documento 06](06_janelas_e_rotulos.md), seção 3.1.
+
+### Decisão 25: atributos de contexto e limpeza dos atributos
+
+- **Escolha atual:** passos aceitos só com ganho (ou sem perda) de pelo menos 0,001 de AUPRC média na validação cruzada: acrescentar os atributos de contexto (a variação em 12h de 16 atributos e o pior SOFA desde a entrada) e tirar os atributos quase constantes, os redundantes (Spearman > 0,98 entre dois atributos) e os sem importância (menos de 1% do ganho). Na primeira execução, todos os passos foram aceitos na sepse; no choque, só a retirada dos redundantes. Na execução final, a sepse ficou com os atributos de contexto e o treino com 15% das negativas (216 atributos), e o choque com a retirada dos redundantes e dos sem importância (133 atributos); no teste, os dois empatam com o ponto de partida.
+- **Situação:** adotada em 22/10 (notebook 09); os passos são refeitos a cada execução.
+- **Alternativa:** os atributos escolhidos nos notebooks 06 e 07, sem os passos.
+- **Detalhes:** [documento 09](09_resultados_revisao_e_melhorias.md), seção 4.
+
+### Decisão 26: janelas com vasopressor em curso antes do choque
+
+- **Escolha atual:** as janelas continuam no modelo de choque, com o rótulo de sempre; o teste avalia à parte as janelas com e sem vasopressor em curso no momento da predição.
+- **Situação:** adotada em 29/10.
+- **Alternativa:** o t₀ do choque no início do vasopressor, quando o lactato alto vem a até 6h; tirar as janelas com vasopressor em curso (o modelo deixaria de avaliar os pacientes mais graves).
+- **Detalhes:** [documento 05](05_definicao_do_choque.md), seção 6; [documento 08](08_modelagem_e_avaliacao.md), seção 5.
+
+### Decisão 27: o resultado final
+
+- **Escolha atual:** o resultado final de cada alvo é o LightGBM do notebook 09 (o do notebook 08 com os passos da decisão 25 que a validação cruzada aceitou), com a regra do alerta e o limiar escolhidos na parte 4 do treino, avaliado uma vez no teste. O notebook 08 dá a comparação entre os quatro algoritmos e com o SOFA e o qSOFA, a calibração e os recortes.
+- **Situação:** adotada em 29/10, antes da execução final. Resultado (30/10): sepse com AUPRC de 0,095 e AUROC de 0,851, 85,8% das estadias com sepse alertadas e 1,25 alarmes por dia nas sem sepse; choque com 0,057 e 0,925, 88,3% e 0,50 alarmes por dia ([documento 08](08_modelagem_e_avaliacao.md), seção 5.2).
+- **Alternativa:** o LightGBM do notebook 08, com o alerta a cada hora.
+- **Por quê:** todas as escolhas do notebook 09 são feitas na validação cruzada, com regras fixadas antes; o teste só mede. E o alerta com regra é o que funcionaria na UTI: na primeira execução, a regra do silêncio de 6h reduziu os alarmes de 4 a 6 vezes, com quase a mesma sensibilidade por estadia.
+- **Detalhes:** [documento 08](08_modelagem_e_avaliacao.md), seção 5; [documento 09](09_resultados_revisao_e_melhorias.md), seção 4.
 
 ## 5. Pendências
 
 | Pendência | Decisão | Onde |
 |---|---|---|
-| Executar a sequência nova (notebooks 02 a 07) e registrar os resultados nos notebooks e nos documentos | — | Todos |
-| Decidir se o antibiótico iniciado antes da UTI passa a contar | 19 | Notebook 02, seção 4 |
-| Avaliar à parte as estadias com suspeita sem disfunção | 4 | Notebook 06 |
-| Justificar a tolerância de 6h e o período de busca do choque | 11 | Notebook 03 |
-| Decidir o que fazer com as janelas em que o vasopressor já está em curso antes do choque | — | Doc 05, seção 6 |
-| Sensibilidades: outros horizontes (4h e 12h), o choque sem a gasometria e sem os marcadores de acidose | 14 | Notebooks 04 e 07 |
-| Conferir nos originais os números de Kamran et al. (2024) e qual dos trabalhos de Futoma et al. (2017) Cohen et al. citam | 1 | Doc 04, seção 4 |
+| Sensibilidade opcional: outros horizontes (4h e 12h) | — | Notebooks 04, 06 e 07 |
+| Conferir nos originais os números de Kamran et al. (2024) e qual dos trabalhos de Futoma et al. (2017) Cohen et al. citam | 1 | [Documento 04](04_definicao_da_sepse.md), seção 4 |

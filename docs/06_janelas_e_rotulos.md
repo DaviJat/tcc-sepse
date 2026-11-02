@@ -43,7 +43,7 @@ Nas janelas deslizantes, **todas as horas de todas as estadias entram**, e o mom
 |---|---|
 | **1** | O evento começa nas próximas 6h: `t_pred < t₀ ≤ t_pred + 6h` |
 | **0** | O evento não começa nas próximas 6h, e as 6h foram observadas: o horizonte termina dentro da UTI e, no choque das estadias com sepse, dentro do período em que o choque foi procurado |
-| **vazio** | A janela não entra no modelo daquele alvo: depois do t₀ (o paciente já tem o evento), ou com o horizonte não observado |
+| **vazio** | A janela não entra no modelo daquele alvo: depois do t₀ (o paciente já tem o evento), com o horizonte não observado ou, na sepse, com SOFA ≥ 2 no momento da predição (seção 3.1) |
 
 ```
 entrada                                                    t₀ do evento
@@ -57,12 +57,37 @@ entrada                                                    t₀ do evento
 ```
 
 - **Decisão 2 (revista):** um evento que começa antes de 12h de UTI não gera janela positiva, porque não há uma janela inteira dentro da UTI antes dele, e a estadia não gera janelas daquele alvo. No desenho por estadia, essas estadias eram excluídas, e foi por isso que o choque virou o modelo principal em 08/10: a maior parte das sepses começava antes ou logo no início da UTI.
-- **Os t₀:** na sepse, o `sofa_time` (decisão 1); no choque, o t₀ do notebook 03.
+- **Os t₀:** na sepse, o início do episódio de SOFA ≥ 2 que contém o `sofa_time` (`sofa_onset_time`, decisões 1 e 23); no choque, o t₀ do notebook 03.
 - **Estadias sem o evento** geram janelas negativas até 6h antes da saída da UTI. As 14 estadias sem horário de saída registrado não geram janelas.
 - **Uma estadia com sepse gera janelas de choque** até o choque ou até o fim do período de busca (72h depois do t₀ da sepse), mesmo depois da sepse: o modelo de choque acompanha todas as estadias (decisão 7).
-- **Conferências automáticas** (notebook 04, seção 9): nenhuma janela depois do evento, janela inteira e momento da predição dentro da UTI, positivas com o evento nas próximas 6h, negativas com o horizonte observado, nenhum paciente em duas partes.
+- **Conferências automáticas** (notebook 04, seção 9): nenhuma janela depois do evento, janela inteira e momento da predição dentro da UTI, positivas com o evento nas próximas 6h, negativas com o horizonte observado, nenhuma janela de sepse com SOFA ≥ 2, nenhum paciente em duas partes. As 12 passaram na execução de 29/10.
 
-Na exploração inicial (com a `sepsis3` da mimic-code e o t₀ no primeiro critério), a grade da sepse tinha **2,27 milhões de janelas, 0,66% positivas**. Os números da grade atual, dos dois alvos, são registrados no notebook 04 depois da execução.
+Na exploração inicial (com a `sepsis3` da mimic-code e o t₀ no primeiro critério), a grade da sepse tinha **2,27 milhões de janelas, 0,66% positivas**. Na execução de 29/10, a grade tem 3.808.560 janelas de 80.346 estadias:
+
+| | Sepse | Choque |
+|---|---:|---:|
+| Janelas | 954.080 | 3.808.313 |
+| Janelas positivas | 9.981 (1,05%) | 8.865 (0,23%) |
+| Estadias com janelas | 33.564 | 80.322 |
+| Estadias com janelas positivas | 2.153 | 1.658 |
+
+### 3.1. O conjunto em risco da sepse (decisão 24)
+
+O t₀ da sepse é o início de um episódio de SOFA ≥ 2 (decisões 1 e 23). Então a sepse só pode começar numa hora em que o SOFA ainda está abaixo de 2. Uma janela com SOFA ≥ 2 no momento da predição é de uma sepse que já começou (e já sairia por estar depois do t₀) ou de uma disfunção sem infecção, que não pode ficar positiva. Na execução de 29/10, nas janelas de sepse geradas com a decisão 23, antes da regra (notebook 04, seção 3):
+
+| SOFA no momento da predição | % das negativas | % das positivas | % de positivas na faixa |
+|---|---:|---:|---:|
+| sem SOFA registrado | 0,3% | 1,1% | 1,17% |
+| 0 | 9,7% | 15,6% | 0,59% |
+| 1 | 23,0% | 77,8% | 1,24% |
+| **2 ou mais** | **67,0%** | 5,5% | **0,03%** |
+
+- **Dois terços das negativas eram triviais.** O modelo aprendia "SOFA ≥ 2 → não vai ter sepse", que é verdade só por construção do rótulo: o SOFA total era o atributo mais importante no SHAP (23,5%), as métricas ficavam infladas (sobretudo a AUROC) e o alerta ficaria mudo para quem já tem disfunção.
+- **A decisão:** as janelas com SOFA ≥ 2 ficam sem rótulo de sepse, como as janelas depois do t₀. É o **conjunto em risco** da análise de sobrevivência: só entra quem ainda pode ter o evento. A grade da sepse passou de 2.871.340 janelas, com 10.560 positivas (0,37%), para 954.080, com 9.981 positivas (1,05%): ficam 94,5% das positivas e 33,0% das negativas.
+- **As positivas com SOFA ≥ 2** (579, 5,5%) são as quedas curtas: o SOFA estava em 2 ou mais, caiu abaixo de 2 por poucas horas e voltou a subir no t₀. Elas também saem.
+- **O SOFA usado** é o mesmo do atributo `sofa__sofa_total`: a última hora completa antes do momento da predição (`sofa_total_no_tpred`, em `src/atributos.py`). A janela sem SOFA registrado continua.
+- **O choque não muda:** o rótulo do choque não depende do SOFA no momento da predição.
+- **O que a pergunta passa a ser:** entre os pacientes sem disfunção orgânica (SOFA < 2), quem vai começar uma sepse nas próximas 6h. O paciente que já tem disfunção e desenvolve uma infecção fica fora do modelo de sepse; ele continua no modelo de choque.
 
 ## 4. O que a grade mostra
 
@@ -72,11 +97,15 @@ O notebook 04 descreve a grade com:
 - **a proporção de positivos ao longo da estadia** e o número de janelas por hora;
 - **quanto cada estadia contribui:** as estadias longas têm muito mais janelas que as curtas. Por isso as métricas também são calculadas **por estadia** (documento 08).
 
+Na execução de 29/10, só 2.158 das 25.679 sepses (8,4%) começam com 12h ou mais de UTI e geram janelas positivas; 20.933 começam nas primeiras 6h e 269 antes da entrada. No choque, 1.660 dos 5.987 (27,7%) geram janelas positivas. A estadia mediana gera 32 janelas, e as 10% mais longas concentram 38,2% das janelas.
+
 ## 5. A divisão por paciente
 
 Os pacientes são divididos **uma vez só** em 5 partes, estratificadas por estadia (se a estadia tem janelas positivas de sepse e de choque). A **parte 0 é o teste**, guardado até o fim; as partes 1 a 4 são o treino e a validação cruzada.
 
+- **O estrato depende dos rótulos:** uma mudança no t₀ da sepse (como a decisão 23) muda também a divisão, e com ela o teste, dos dois alvos.
 - **Por paciente:** todas as estadias e janelas de um paciente ficam na mesma parte. 48% das estadias são de pacientes com mais de uma, e as janelas vizinhas de uma estadia são quase iguais ([documento 02](02_exploracao_das_tabelas.md), seção 6.6).
+- **O resultado** (execução de 29/10): as partes têm 11.531 a 11.615 pacientes, cerca de 16 mil estadias e 755 a 767 mil janelas cada, com 1,01% a 1,08% de positivas na sepse e 0,23% a 0,24% no choque. O teste tem 11.615 pacientes, 16.079 estadias e 758.673 janelas, com 1.927 positivas de sepse e 1.744 de choque.
 - **O defeito do `StratifiedGroupKFold`** (scikit-learn 1.7.2): com `shuffle=True`, ele embaralha as contagens de classe sem embaralhar os grupos e desfaz a estratificação (num teste com dados sintéticos, a diferença de positivos entre as partes chegou a 1,3 ponto). `partes_por_paciente` renumera os pacientes ao acaso, com a semente fixa, e roda sem `shuffle` (a diferença caiu para 0,02).
 
 ## 6. O desbalanceamento no treino (decisão 21)
@@ -91,8 +120,8 @@ São milhões de janelas, quase todas negativas, e o treino com todas não cabe 
 
 | Arquivo (em `data/03_processed/`, fora do Git) | Conteúdo |
 |---|---|
-| `estadias_physionet.parquet` | Uma linha por estadia: identificadores, UTI de entrada, entrada e saída, os horários dos eventos em horas desde a entrada (`t0_sepse_h`, `t0_choque_h`, `primeira_suspeita_h`, `confirmacao_sepse_h`, `fim_busca_choque_h`), a marcação da decisão 6 e a parte |
-| `janelas_physionet_j12_h6.parquet` | Uma linha por estadia e hora: `stay_id`, `subject_id`, `hora`, `rotulo_sepse`, `rotulo_choque`, `parte` e `sorteio` |
+| `estadias_physionet_internacao.parquet` | Uma linha por estadia: identificadores, UTI de entrada, entrada e saída, os horários dos eventos em horas desde a entrada (`t0_sepse_h`, `t0_choque_h`, `primeira_suspeita_h`, `confirmacao_sepse_h`, `fim_busca_choque_h`), a marcação da decisão 6 e a parte |
+| `janelas_physionet_internacao_j12_h6.parquet` | Uma linha por estadia e hora: `stay_id`, `subject_id`, `hora`, `rotulo_sepse`, `rotulo_choque`, `parte` e `sorteio` |
 
 ## Referências citadas
 - Lubin, J. H., Gail, M. H. (1984). Biased selection of controls for case-control analyses of cohort studies. *Biometrics*, 40(1):63–75.
