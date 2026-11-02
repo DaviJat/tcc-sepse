@@ -200,9 +200,10 @@ WHERE {filtro_duracao};
 
 
 # A estadia de cada antibiótico. Como na mimic-code, só conta o antibiótico iniciado durante a estadia
-# na UTI; com `ligar_pela_internacao`, o antibiótico iniciado antes da UTI (no pronto-socorro ou na
-# enfermaria) passa a contar para a próxima estadia de UTI da mesma internação, como na versão da
-# mimic-code para a MIMIC-III
+# na UTI; com `ligar_pela_internacao`, qualquer antibiótico iniciado fora de uma estadia (no pronto-socorro,
+# na enfermaria ou entre duas estadias), sem limite de antecedência, passa a contar para a próxima
+# estadia de UTI da mesma internação. A versão da mimic-code para a MIMIC-III também ligava pela
+# internação, mas de outro jeito: cada estadia recebia todas as prescrições da internação
 _LIGACAO = {
     False: {"cte_proxima": "", "juncao_proxima": "", "stay_id_antibiotico": "abx.stay_id"},
     True: {

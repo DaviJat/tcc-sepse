@@ -34,6 +34,7 @@ A `sepsis3` cruza a **suspeita de infecção** (antibiótico e cultura próximos
 | Janelas, SOFA ≥ 2, antibiótico iniciado na UTI | Iguais | Iguais |
 
 - A duração conta **qualquer antibiótico IV** do paciente, porque a troca de antibiótico é comum.
+- **A regra é mais frouxa que "72h consecutivas"** do PhysioNet: basta um antibiótico IV ativo em algum momento de cada um dos três dias, e são permitidas lacunas dentro de um dia. Nas sepses sem óbito nas primeiras 72h, 16,3% têm a última prescrição IV terminando antes de 72h (mediana de 61h), e 10,1% têm uma lacuna de mais de 6h na cobertura IV. A profilaxia, que dura menos de 24h, continua excluída.
 - A exceção do óbito segue Rhee et al. e Rockenschaub et al.: sem ela, os pacientes mais graves, que morrem nos primeiros dias, sairiam da sepse.
 - **Conferência:** a versão `mimic` reproduz a `mimiciv_derived.sepsis3` **exatamente**: as mesmas 41.296 estadias, sem nenhuma diferença nos horários.
 - A tabela guarda também o `sofa_onset_time`, o início do episódio de SOFA ≥ 2 que contém o `sofa_time`, que é o t₀ do modelo de sepse (seção 4.5).
@@ -56,13 +57,13 @@ A `sepsis3` cruza a **suspeita de infecção** (antibiótico e cultura próximos
 
 **Limitações:**
 - A duração vem das **prescrições**, não das administrações (`emar`), como na mimic-code.
-- Saber que o antibiótico durou 72h exige olhar 72h para frente. Isso vale para o **rótulo**, que é o gabarito, e nunca para os atributos. A população é de **pacientes cuja suspeita se confirmou como sepse**.
+- Saber que o antibiótico esteve ativo nos três dias exige olhar 72h para frente. Isso vale para o **rótulo**, que é o gabarito, e nunca para os atributos. A população é de **pacientes cuja suspeita se confirmou como sepse**.
 
 ## 3. O antibiótico iniciado antes da UTI (decisão 19)
 
 Nas duas definições, um antibiótico só caracteriza a suspeita se a prescrição **começou durante a estadia na UTI**. A regra **não é do critério de Seymour et al. (2016)**, que usou internações inteiras: é um acréscimo da mimic-code para a MIMIC-IV, que liga a prescrição à estadia pelo horário de início (`antibiotic.sql`). A versão da mimic-code para a MIMIC-III ligava o antibiótico pela internação (`hadm_id`).
 
-Com a regra atual, o paciente que recebe o antibiótico no pronto-socorro e sobe para a UTI com a mesma prescrição, sem uma prescrição nova, fica sem suspeita e sem sepse. A variante `ligar_pela_internacao=True` liga o antibiótico iniciado antes da UTI à **próxima estadia de UTI da mesma internação**. Efeito na definição `physionet` (notebook 02, seção 4):
+Com a regra atual, o paciente que recebe o antibiótico no pronto-socorro e sobe para a UTI com a mesma prescrição, sem uma prescrição nova, fica sem suspeita e sem sepse. A variante `ligar_pela_internacao=True` liga o antibiótico iniciado antes da UTI à **próxima estadia de UTI da mesma internação**. A ligação vale para **qualquer** antibiótico iniciado antes da estadia, sem limite de antecedência, e não só para o do pronto-socorro: das 187.271 suspeitas, 27.734 vêm de antibióticos iniciados antes da UTI (mediana de 40h antes; 5.911 mais de 7 dias antes), e 23% dos pares ligados são antibióticos dados entre duas estadias de UTI. Na tabela de sepse isso não tem efeito, porque a janela do SOFA obriga a suspeita a ficar perto da UTI. Na tabela de todas as suspeitas, 2.832 estadias só têm suspeita por causa da ligação, a maioria com o antibiótico mais de 48h antes da entrada; elas entram nos grupos "só suspeita" e "os dois, fora da janela" (seção 4.3) e entre as estadias com suspeita sem sepse da decisão 4. Efeito na definição `physionet` (notebook 02, seção 4):
 
 | | Regra atual | Ligando pela internação |
 |---|---:|---:|
@@ -154,9 +155,9 @@ Isso não é vazamento: o rótulo usa o futuro, como todo rótulo, e os atributo
 
 **A decisão: o t₀ é o início do episódio de SOFA ≥ 2 que contém o `sofa_time`** (`sofa_onset_time`, em `src/sepse.py`): a primeira hora com SOFA ≥ 2 depois da última hora com SOFA < 2.
 
-- Nas sepses em que o `sofa_time` não está na borda, a hora anterior a ele está dentro da janela e tem SOFA < 2: os dois são **iguais**, e nada muda.
+- Nas sepses em que o `sofa_time` não está na borda, a hora anterior a ele está dentro da janela e tem SOFA < 2, ou o `sofa_time` é a primeira hora de SOFA da estadia (48% das sepses): os dois são **iguais**, e nada muda.
 - Nas sepses da borda, o t₀ recua até a hora em que o SOFA de fato passou a 2. No exemplo, para a hora 5: a sepse começou antes de 12h de UTI e a estadia não gera janelas de sepse (decisão 2), como qualquer paciente que chega doente.
-- Como o `sofa_24hours` é o pior valor das últimas 24h, um SOFA ≥ 2 dura pelo menos 24h, e oscilações curtas não partem o episódio.
+- Como o `sofa_24hours` soma os piores valores de cada componente nas últimas 24h, a maior parte dos episódios de SOFA ≥ 2 dura 24h ou mais. Não é uma regra: dois componentes de 1 ponto em horas diferentes formam episódios curtos (6.200 dos 104.905 episódios da MIMIC-IV duram menos de 24h). Em 172 sepses (0,7%), o episódio começa logo depois de uma queda abaixo de 2 de até 6h, e o t₀ poderia recuar mais.
 - **A divisão do trabalho entre os critérios:** a suspeita decide **se** a estadia é sepse; o SOFA decide **quando** ela começa. O t₀ passa a ser sempre uma mudança observável no paciente.
 - **O choque não muda:** a âncora do período de busca continua sendo o primeiro entre a suspeita e o `sofa_time` (documento 05). A divisão por paciente muda, porque é estratificada pelos rótulos dos dois alvos (documento 06, seção 5).
 
@@ -170,7 +171,7 @@ Os negativos do modelo de sepse incluem as estadias com suspeita de infecção s
 
 ## 6. Resumo
 
-- **Definição da sepse (decisão 3):** estilo PhysioNet 2019, com antibiótico IV mantido por 72h e hemocultura. São 25.188 sepses (26,7% das estadias), com mortalidade de 25,0%; com o antibiótico ligado pela internação (decisão 19), 25.679 (27,2%), com mortalidade de 24,9%. A `sepsis3` da mimic-code fica como sensibilidade.
+- **Definição da sepse (decisão 3):** estilo PhysioNet 2019, com antibiótico IV ativo em cada um dos 3 dias a partir do início e hemocultura. São 25.188 sepses (26,7% das estadias), com mortalidade de 25,0%; com o antibiótico ligado pela internação (decisão 19), 25.679 (27,2%), com mortalidade de 24,9%. A `sepsis3` da mimic-code fica como sensibilidade.
 - **Janela do SOFA (decisão 12):** a da mimic-code, 48h antes a 24h depois da suspeita.
 - **Antibiótico iniciado antes da UTI (decisão 19):** conta, ligado à próxima estadia da mesma internação; acrescenta 491 sepses.
 - **t₀ do modelo de sepse (decisões 1 e 23):** o SOFA ≥ 2, porque, com o primeiro dos dois critérios, o modelo previa o pedido da cultura em sete de cada dez casos; no início do episódio de SOFA ≥ 2 que contém o `sofa_time`, porque, quando a disfunção vinha de antes, o `sofa_time` era só a borda da janela da suspeita.

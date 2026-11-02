@@ -57,7 +57,7 @@ O código compartilhado fica em `src/`:
 | 21/10 | O t₀ do modelo de sepse passa a ser o SOFA ≥ 2. **Reestruturação**: janelas deslizantes horárias para os dois alvos, e o choque passa a ser previsto entre todas as estadias de UTI | 1, 7, 10, 20, 21, 22 |
 | 21 e 22/10 | Primeira execução completa, teste, melhorias e revisão ([documento 09](09_resultados_revisao_e_melhorias.md)): em 57% dos positivos da sepse, o t₀ era a borda da janela da suspeita | — |
 | 29/10 | O t₀ do modelo de sepse passa a ser o **início do episódio de SOFA ≥ 2** que contém o `sofa_time`. Revisão dos atributos: o modelo de sepse passa a avaliar só as janelas com SOFA < 2 (**conjunto em risco**), o peso entra pelo horário do registro e o choque perde as contagens de gasometria. As pendências são decididas: o antibiótico iniciado antes da UTI passa a contar, os parâmetros do choque são comparados, o vasopressor em curso e as suspeitas sem sepse são avaliados à parte, e entra a calibração | 1, 4, 11, 14, 19, 22, 23, 24, 25, 26, 27 |
-| 29 e 30/10 | **Execução final** dos notebooks 02 a 09 ([documento 09](09_resultados_revisao_e_melhorias.md), seção 8): a comparação dos parâmetros do choque mantém a decisão 11; no teste, o LightGBM tem AUPRC de 0,094 na sepse e 0,054 no choque (9 e 25 vezes o acaso); com o silêncio de 6h, o alerta pega 86% das sepses e 88% dos choques, com 1,25 e 0,50 alarmes por dia. O desenho fica congelado | 11, 25, 27 |
+| 29 e 30/10 | **Execução final** dos notebooks 02 a 09 ([documento 09](09_resultados_revisao_e_melhorias.md), seção 8): a comparação dos parâmetros do choque mantém a decisão 11; no teste, o LightGBM tem AUPRC de 0,094 na sepse e 0,054 no choque (9 e 24 vezes o acaso); com o silêncio de 6h, o alerta pega 86% das sepses e 88% dos choques, com 1,25 e 0,50 alarmes por dia. O desenho fica congelado | 11, 25, 27 |
 
 A versão anterior à reestruturação (notebooks por estadia, documentos 04 a 06 antigos) está na branch `backup-antes-da-reestruturacao`.
 
@@ -88,7 +88,7 @@ Situações: **adotada**; **revista** (mudou ao longo do projeto; vale a escolha
 
 ### Decisão 3: definição da sepse (profilaxia e rastreamento)
 
-- **Escolha atual:** estilo PhysioNet 2019: antibiótico IV mantido por 72h (ou até o óbito) e hemocultura.
+- **Escolha atual:** estilo PhysioNet 2019: antibiótico IV ativo em cada um dos 3 dias a partir do início (ou até o óbito) e hemocultura. A regra é mais frouxa que as "72h consecutivas" do PhysioNet: em 16% das sepses, o antibiótico IV termina antes de 72h ([documento 04](04_definicao_da_sepse.md), seção 2).
 - **Situação:** adotada.
 - **Alternativa:** a `sepsis3` da mimic-code (`DEFINICAO_SEPSE = "mimic"`).
 - **Referências:** Reyna et al. 2020; Rockenschaub et al. 2023; Rhee et al. 2017; Seymour et al. 2016.
@@ -109,7 +109,7 @@ Situações: **adotada**; **revista** (mudou ao longo do projeto; vale a escolha
 
 ### Decisão 6: lactato no choque
 
-- **Escolha atual:** exigido; as sepses com vasopressor e nenhum lactato medido ficam "sem choque".
+- **Escolha atual:** exigido; as sepses com vasopressor e nenhum lactato medido ficam "sem choque". O lactato é só o da gasometria (`bg`): com o lactato anotado na `chartevents`, haveria 440 choques a mais (+7,3%), e 460 começariam cerca de 4h antes. Fica como limitação e sensibilidade futura ([documento 05](05_definicao_do_choque.md), seção 7).
 - **Situação:** adotada.
 - **Alternativa:** sem essas estadias (`SENSIBILIDADE_LACTATO`).
 - **Referências:** Shankar-Hari et al. 2016.
@@ -159,13 +159,13 @@ Situações: **adotada**; **revista** (mudou ao longo do projeto; vale a escolha
 
 ### Decisão 13: atraso do resultado dos exames
 
-- **Escolha atual:** os exames entram pelo horário do resultado (`storetime`); a gasometria, pela coleta.
+- **Escolha atual:** os exames entram pelo horário do resultado (`storetime`); a gasometria, pela coleta. Exceção: o SOFA da mimic-code conta os exames pela coleta, e isso vale para o SOFA como atributo, como referência e no conjunto em risco ([documento 07](07_atributos.md), seção 5).
 - **Situação:** adotada.
 - **Detalhes:** [documento 07](07_atributos.md), seção 2.
 
 ### Decisão 14: gasometria no modelo de choque
 
-- **Escolha atual:** entra sem o lactato e sem as contagens de gasometria (`ph_n`, `excesso_base_n`, `pao2_n`, `paco2_n`, `pao2_fio2_n`), que dizem se o lactato foi medido.
+- **Escolha atual:** entra sem o lactato e sem as contagens de gasometria (`ph_n`, `excesso_base_n`, `pao2_n`, `paco2_n`, `pao2_fio2_n`), que dizem quantas vezes o lactato foi medido. A ausência dos valores da gasometria continua dizendo se ela foi colhida; só a sensibilidade sem a gasometria tira esse sinal.
 - **Situação:** revista em 29/10 (as contagens entravam).
 - **Alternativa:** sem a gasometria inteira e sem os marcadores de acidose. Testada em 01/11 (notebook 07): AUPRC de 0,036 e AUROC de 0,907 na validação cruzada, contra 0,037 e 0,912; o modelo não depende desses marcadores.
 - **Detalhes:** [documento 07](07_atributos.md), seção 4.
@@ -214,14 +214,14 @@ Situações: **adotada**; **revista** (mudou ao longo do projeto; vale a escolha
 
 ### Decisão 21: desbalanceamento no treino
 
-- **Escolha atual:** todas as janelas positivas e 5% das negativas, sorteadas de forma uniforme; peso 1 / fração nas métricas.
+- **Escolha atual:** todas as janelas positivas e 5% das negativas, sorteadas de forma uniforme; peso 1 / fração nas métricas. No modelo final da sepse (decisões 25 e 27), 15%.
 - **Situação:** adotada.
 - **Alternativa:** outras frações.
 - **Detalhes:** [documento 06](06_janelas_e_rotulos.md), seção 6.
 
 ### Decisão 22: avaliação
 
-- **Escolha atual:** por janela (AUPRC, AUROC e calibração, com o escore corrigido da subamostragem) e por estadia (antecedência do alerta, alarmes por dia), com o alerta silenciado por 6h depois de cada alarme. Recortes: a sepse só antes da suspeita de infecção e nas estadias com suspeita sem sepse (decisão 4); o choque sem os rótulos incertos do lactato (decisão 6) e com e sem vasopressor em curso (decisão 26). O teste da execução de 29/10 é a avaliação final: depois dele, o desenho ficou congelado.
+- **Escolha atual:** por janela (AUPRC, AUROC e calibração, com o escore corrigido da subamostragem) e por estadia (antecedência do alerta, alarmes por dia), com o alerta silenciado depois de cada alarme (o próximo só pode vir 6h depois). Na sepse, os alarmes por dia contam só as horas do conjunto em risco (SOFA < 2), porque o modelo de sepse só avalia essas horas. Recortes: a sepse só antes da suspeita de infecção e nas estadias com suspeita sem sepse (decisão 4); o choque sem os rótulos incertos do lactato (decisão 6) e com e sem vasopressor em curso (decisão 26). O teste da execução de 29/10 é a avaliação final: depois dele, o desenho ficou congelado.
 - **Situação:** revista em 29/10 (entraram a regra do alerta do notebook 09, a calibração e os recortes das decisões 4 e 26).
 - **Referências:** Kamran et al. 2024.
 - **Detalhes:** [documento 08](08_modelagem_e_avaliacao.md), seção 5.
@@ -242,7 +242,7 @@ Situações: **adotada**; **revista** (mudou ao longo do projeto; vale a escolha
 
 ### Decisão 25: atributos de contexto e limpeza dos atributos
 
-- **Escolha atual:** passos aceitos só com ganho (ou sem perda) de pelo menos 0,001 de AUPRC média na validação cruzada: acrescentar os atributos de contexto (a variação em 12h de 16 atributos e o pior SOFA desde a entrada) e tirar os atributos quase constantes, os redundantes (Spearman > 0,98 entre dois atributos) e os sem importância (menos de 1% do ganho). Na primeira execução, todos os passos foram aceitos na sepse; no choque, só a retirada dos redundantes. Na execução final, a sepse ficou com os atributos de contexto e o treino com 15% das negativas (216 atributos), e o choque com a retirada dos redundantes e dos sem importância (133 atributos); no teste, os dois empatam com o ponto de partida.
+- **Escolha atual:** passos aceitos só com ganho (ou sem perda) de pelo menos 0,001 de AUPRC média na validação cruzada: acrescentar os atributos de contexto (a variação em 12h de 16 atributos e o pior SOFA desde a entrada) e tirar os atributos quase constantes, os redundantes (Spearman > 0,98 entre dois atributos) e os sem importância (menos de 1% do ganho). Na primeira execução, todos os passos de atributos foram aceitos na sepse (as 15% de negativas e a busca de hiperparâmetros foram recusadas); no choque, só a retirada dos redundantes. Na execução final, a sepse ficou com os atributos de contexto e o treino com 15% das negativas (216 atributos), e o choque com a retirada dos redundantes e dos sem importância (133 atributos); no teste, os dois empatam com o ponto de partida.
 - **Situação:** adotada em 22/10 (notebook 09); os passos são refeitos a cada execução.
 - **Alternativa:** os atributos escolhidos nos notebooks 06 e 07, sem os passos.
 - **Detalhes:** [documento 09](09_resultados_revisao_e_melhorias.md), seção 4.
@@ -267,3 +267,4 @@ Situações: **adotada**; **revista** (mudou ao longo do projeto; vale a escolha
 | Pendência | Decisão | Onde |
 |---|---|---|
 | Sensibilidade opcional: outros horizontes (4h e 12h) | — | Notebooks 04, 06 e 07 |
+| Sensibilidade futura: o choque com o lactato da `chartevents` (440 choques a mais) | 6 | Notebooks 03 a 09; [documento 05](05_definicao_do_choque.md), seção 7 |

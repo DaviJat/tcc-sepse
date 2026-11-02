@@ -94,9 +94,9 @@ As regras que transformam "suspeita de infecção" em dados, e o funcionamento d
 | Condição | Variável | Tabela (mimic-code) |
 |---|---|---|
 | Sepse | Estadia e t₀ da sepse | `sepsis3` |
-| Vasopressor | Dose total em equivalente de noradrenalina (µg/kg/min), por período | `norepinephrine_equivalent_dose` (ou `vasoactive_agent`) |
+| Vasopressor | Um período de vasopressor (noradrenalina, adrenalina, fenilefrina, dopamina ou vasopressina), sem dose ou duração mínima | `norepinephrine_equivalent_dose` (a `vasoactive_agent` inclui também dobutamina e milrinona, que não são vasopressores) |
 | PAM ≥ 65 mmHg | Pressão arterial média | `vitalsign` (`mbp`) |
-| Lactato > 2 mmol/L | Lactato da gasometria | `bg` (`lactate`) |
+| Lactato > 2 mmol/L | Lactato da gasometria (item 50813 da `labevents`); o lactato anotado na `chartevents` ("Lactic Acid") não entra ([documento 05](05_definicao_do_choque.md), seção 7) | `bg` (`lactate`) |
 | Reposição volêmica | Volume de cristaloides infundido | `inputevents` (não há conceito pronto) |
 
 **A mimic-code não tem uma tabela de choque séptico.** Ele precisa ser derivado. As ponderações estão na seção 4.3, e a definição operacional adotada, no [documento 05](05_definicao_do_choque.md).
@@ -328,7 +328,7 @@ A UTI cardiovascular, que recebe principalmente **cirurgia cardíaca**, aparece 
    | Cirúrgica (SICU) | 5.308 | 14,4% | 25,6% | 89,7% |
    | Clínica (MICU) | 11.362 | 0,9% | 11,3% | 95,7% |
 
-   Na coorte inteira, **28,6%** das estadias com Sepsis-3 têm a suspeita caracterizada por cefazolina ou por cultura de rastreamento; na UTI cardiovascular, é a maioria. É o que motivou a definição de sepse adotada no projeto (decisão 3, documento 04, seção 3.2).
+   Na coorte inteira, **28,6%** das estadias com Sepsis-3 têm a suspeita caracterizada por cefazolina ou por cultura de rastreamento; na UTI cardiovascular, é a maioria. É o que motivou a definição de sepse adotada no projeto (decisão 3, documento 04, seção 2). Os números desta tabela usam um desempate diferente do notebook 02 quando há mais de um antibiótico com os mesmos horários (11.534 sepses têm esse empate, 394 entre a cefazolina e outro antibiótico); por isso o notebook 02 dá 28,3%, 55,5% e 59,2%.
 3. **Só antibióticos iniciados na UTI.** Quem começou o antibiótico antes da UTI e não recebeu nova prescrição nela não aparece: é uma fonte de **falsos negativos**.
 4. **Só dentro da UTI, só o primeiro episódio.** Sepses na enfermaria que não levaram à UTI não aparecem, e uma segunda sepse na mesma estadia não é registrada.
 5. **O `sofa_time` depende da suspeita.** É a primeira hora com SOFA ≥ 2 **dentro da janela** ao redor da suspeita, não a primeira da estadia ([documento 02](02_exploracao_das_tabelas.md), seções 4.3 e 6.8).
@@ -363,7 +363,7 @@ Todas as estadias da tabela de sepse cumprem os dois critérios; o t₀ não dec
 
 **S2. Profilaxia cirúrgica e culturas de rastreamento.** **28,6%** das sepses são caracterizadas por cefazolina ou por cultura de rastreamento, e na UTI cardiovascular isso é a maioria (seção 3.5). Parte relevante dos positivos provavelmente **não é sepse**, e rótulos errados ensinam o modelo a reconhecer **pós-operatório**, e não sepse.
 - *Opções:* (a) **recalcular a suspeita** sem a cefazolina e sem as culturas de rastreamento; (b) **excluir ou analisar à parte** o pós-operatório (por exemplo, a UTI cardiovascular); (c) manter a definição original e fazer uma **análise de sensibilidade** com a mais restrita.
-- *Resolvida pela decisão 3:* uma variante de (a), no estilo do PhysioNet 2019, que exige antibiótico intravenoso mantido por 72h e hemocultura em vez de filtrar nomes; a definição original fica como sensibilidade.
+- *Resolvida pela decisão 3:* uma variante de (a), no estilo do PhysioNet 2019, que exige antibiótico intravenoso ativo em cada um dos 3 dias a partir do início e hemocultura em vez de filtrar nomes; a definição original fica como sensibilidade.
 
 **S3. Uma definição sensível.** SOFA basal zero, limiar de 2 pontos e qualquer antibiótico com qualquer cultura. A prevalência de 44% e a mortalidade de 18,1% (contra 30% a 40% na literatura) mostram que muitos casos são leves.
 - *Opções:* manter o critério do consenso (a escolha mais defensável) e **discutir a limitação**; opcionalmente, analisar um subgrupo mais grave (por exemplo, SOFA ≥ 3 ou dois sistemas).

@@ -8,8 +8,9 @@ saída (14 na MIMIC-IV v3.1) não geram janelas.
 Para cada alvo (sepse e choque), a janela recebe:
 - rótulo 1 se o evento começa nas próximas `horizonte_h` horas: `t_pred < t0 <= t_pred + horizonte_h`;
 - rótulo 0 se o evento não começa nesse intervalo e o intervalo inteiro foi observado: o horizonte
-  termina dentro da UTI e, no choque das estadias com sepse, dentro do período em que o choque foi
-  procurado;
+  termina dentro da UTI e, no choque das estadias com sepse, antes do fim do período em que o choque
+  foi procurado (as janelas anteriores ao início da busca também são negativas: antes do episódio de
+  sepse não há choque séptico);
 - vazio (a janela não entra no modelo daquele alvo) depois do início do evento, quando o paciente já
   tem o evento, ou quando o horizonte não foi observado.
 

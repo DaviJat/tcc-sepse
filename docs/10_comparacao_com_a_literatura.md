@@ -10,7 +10,7 @@
 
 | Trabalho | Objetivo | Dados | Definição e início | Desenho | Modelo | Resultado principal |
 |---|---|---|---|---|---|---|
-| **Este projeto** | Prever, a cada hora de UTI, a sepse nas próximas 6h | MIMIC-IV v3.1 (BIDMC, EUA, 2008–2019): 94.458 estadias de 65.366 adultos; 25.679 sepses (27,2%) | Sepsis-3 no estilo do PhysioNet 2019 (antibiótico IV por 72h e hemocultura); t₀ no início do episódio de SOFA ≥ 2 (H1) | Janela de 12h, horizonte de 6h, uma predição por hora, só com SOFA < 2 (conjunto em risco) | LightGBM (com XGBoost, Random Forest e Regressão Logística) | Teste: AUPRC 0,095 (acaso 0,011), AUROC 0,851; alerta em 85,8% das sepses, com 1,25 alarmes por dia nas estadias sem sepse |
+| **Este projeto** | Prever, a cada hora de UTI, a sepse nas próximas 6h | MIMIC-IV v3.1 (BIDMC, EUA, 2008–2019): 94.458 estadias de 65.366 adultos; 25.679 sepses (27,2%) | Sepsis-3 no estilo do PhysioNet 2019 (antibiótico IV ativo em cada um dos 3 dias e hemocultura); t₀ no início do episódio de SOFA ≥ 2 (H1) | Janela de 12h, horizonte de 6h, uma predição por hora, só com SOFA < 2 (conjunto em risco) | LightGBM (com XGBoost, Random Forest e Regressão Logística) | Teste: AUPRC 0,095 (acaso 0,011), AUROC 0,851; alerta em 85,8% das sepses, com 1,25 alarmes por dia nas estadias sem sepse |
 | Reyna et al. 2020, PhysioNet/CinC Challenge 2019 | Competição de predição precoce de sepse, com uma métrica de utilidade clínica | 3 sistemas hospitalares dos EUA (BIDMC, Emory e um oculto); 40.336 pacientes públicos e 24.819 no teste oculto | Sepsis-3; t₀ = o primeiro entre a suspeita e o aumento de 2 no SOFA (H3) | Uma predição por hora; recompensa máxima 6h antes do início | 104 equipes e 853 submissões | A AUROC e a utilidade não andaram juntas no hospital oculto (correlação de 0,05); os algoritmos generalizaram mal para o hospital sem dados de treino |
 | Moor et al. 2023 | Prever a sepse em UTIs de vários países e validar fora do local de treino | MIMIC-III, eICU (EUA), AUMC (Holanda) e outras bases; 25.694 estadias com sepse (18,8%) | Sepsis-3, com anotação hora a hora | Predição horária | Rede neural profunda | AUROC de 0,846 na validação interna e de 0,761 em outros hospitais (0,807 com 10% de dados locais); com 80% das sepses detectadas, 1,4 alarme falso por verdadeiro e 3,7h de antecedência |
 | Cohen et al. 2024 | Medir quanto a definição do t₀ muda o desempenho | MIMIC-III | Sepsis-3 nas três convenções (H1, H2 e H3) | Predição horária, vários horizontes | LightGBM, LSTM e Cox | Com 6h de horizonte, LightGBM com AUROC de 0,832 em H1 e de 0,829 em H3; a convenção pesa mais que o modelo |
@@ -75,7 +75,7 @@
 
 | | Unidade de predição | Quem é avaliado | Divisão | Validação externa |
 |---|---|---|---|---|
-| Este projeto | Janela horária, horizonte de 6h | Sepse: só as horas com SOFA < 2; choque: todas as estadias | Por paciente, 5 partes, teste separado e usado uma vez | Não |
+| Este projeto | Janela horária, horizonte de 6h | Sepse: só as horas com SOFA < 2; choque: todas as estadias | Por paciente, 5 partes, teste separado (olhado em 22/10 e na avaliação final) | Não |
 | PhysioNet 2019 | Hora | Todos os pacientes de UTI | Por hospital, com um oculto | Sim (hospital C) |
 | Moor et al. | Hora | Todos os pacientes de UTI | Por base | Sim |
 | TEW3S | Hora, janelas de 1 a 12h | Estadias com suspeita de infecção | 70/10/10/10 | Não |
@@ -86,10 +86,10 @@
 **Cuidados contra vazamento que o projeto toma e que nem sempre aparecem na literatura:**
 
 1. **Divisão por paciente**, para que o mesmo paciente não esteja no treino e no teste. No Caso 1 de Zhang et al., os trechos positivos e negativos vêm do mesmo paciente com sepse.
-2. **O conjunto em risco da sepse (decisão 24):** a hora em que o paciente já está com SOFA ≥ 2 não é avaliada. Sem isso, 67% das janelas negativas seriam pacientes que já estão com disfunção, fáceis de separar: na execução sem o conjunto em risco, a AUROC da validação cruzada era de 0,93, contra 0,83 com ele, sem que o modelo previsse melhor.
-3. **O que define o evento não entra como atributo.** O choque não usa o lactato, o vasopressor, o SOFA cardiovascular nem o número de gasometrias (decisões 14 e 16). O TEW3S usa o lactato e registra que o desempenho dependeu muito dele; em Pessoa et al., o cateter venoso central e o cateter de pressão arterial invasiva, que costumam acompanhar o uso de vasopressor, estão entre os atributos de um desfecho definido pelo vasopressor. A sensibilidade do projeto sem a gasometria e sem os marcadores de acidose mostrou que o modelo de choque não depende deles (AUROC de 0,912 para 0,907 na validação cruzada).
-4. **Os exames entram pelo horário do resultado, e não da coleta** (decisão 13), e o peso pelo horário do registro.
-5. **O teste foi usado uma vez, com as escolhas fixadas antes** (decisão 27). Pessoa et al. e LiSep relatam só a validação cruzada.
+2. **O conjunto em risco da sepse (decisão 24):** a hora em que o paciente já está com SOFA ≥ 2 não é avaliada. Sem isso, 67% das janelas negativas seriam pacientes que já estão com disfunção, fáceis de separar: numa execução intermediária sem o conjunto em risco (e com a ligação do antibiótico só pela estadia), a AUROC da validação cruzada era de 0,93, contra 0,83 na final, sem que o modelo previsse melhor.
+3. **O que define o evento não entra como atributo.** O choque não usa o lactato, o vasopressor, o SOFA cardiovascular nem o número de gasometrias (decisões 14 e 16). A ausência dos valores da gasometria ainda diz se ela foi colhida; a sensibilidade sem a gasometria tira também esse sinal. O TEW3S usa o lactato e registra que o desempenho dependeu muito dele; em Pessoa et al., o cateter venoso central e o cateter de pressão arterial invasiva, que costumam acompanhar o uso de vasopressor, estão entre os atributos de um desfecho definido pelo vasopressor. A sensibilidade do projeto sem a gasometria e sem os marcadores de acidose mostrou que o modelo de choque não depende deles (AUROC de 0,912 para 0,907 na validação cruzada).
+4. **Os exames entram pelo horário do resultado, e não da coleta** (decisão 13), com uma exceção: o SOFA da mimic-code usa a coleta. O peso entra pelo horário anotado, sem o recuo da `weight_durations`.
+5. **O teste ficou separado, e o resultado final foi medido com as escolhas fixadas antes** (decisão 27). O teste foi olhado uma vez antes, em 22/10, e esse olhar levou às decisões 23 e 24; a avaliação final é a segunda. Pessoa et al. e LiSep relatam só a validação cruzada.
 
 **O que a literatura faz e o projeto não faz:**
 
@@ -129,6 +129,8 @@
 | TEW3S (Kim et al. 2024) | 94% dos choques nas 8h anteriores | 4 alarmes falsos por verdadeiro; especificidade de 0,48 por estadia |
 | Epic Sepsis Model (Wong et al. 2021) | 33% das sepses | Alerta em 18% de todas as internações |
 
+Na sepse, os alarmes por dia do projeto contam só as horas com SOFA < 2, as do conjunto em risco (30,9% das horas das estadias sem sepse, em metade dessas estadias): o alerta é pensado para rodar enquanto o paciente ainda não tem disfunção orgânica. Os trabalhos da tabela contam todas as horas ou internações.
+
 - **A regra do silêncio de 6h foi a melhoria de maior efeito no projeto.** Com a mesma sensibilidade por estadia, ela reduziu os alarmes de cerca de 4 para 1,2 por dia na sepse (notebook 09, seção 6). Os próprios autores do TEW3S sugerem, como trabalho futuro, suprimir os alarmes depois do tratamento.
 - **As unidades de custo são diferentes** (alarmes por dia, alarmes falsos por verdadeiro, proporção de internações alertadas) e não se convertem uma na outra sem os dados de cada estudo. A comparação é de ordem de grandeza.
 
@@ -155,11 +157,11 @@
 - o t₀ da sepse no início do episódio de SOFA ≥ 2 (decisão 23), e não no momento em que a equipe pede a cultura;
 - o conjunto em risco (decisão 24), que só avalia quem ainda pode desenvolver a sepse;
 - a exclusão do lactato, do vasopressor e das contagens de gasometria do modelo de choque, confirmada pela sensibilidade sem os marcadores de acidose;
-- o teste por paciente, usado uma única vez, com todas as escolhas fixadas antes.
+- o teste por paciente, separado do treino, com as escolhas do resultado final fixadas antes de medi-lo (o teste foi olhado uma vez antes, em 22/10, o que está registrado).
 
-Além disso, o projeto relata o que a maior parte da literatura omite: a AUPRC, a calibração e o custo do alerta. Com a regra do silêncio de 6h, o alerta antecipa 86% das sepses e 88% dos choques com 1,25 e 0,50 alarme por dia nas estadias sem o evento. É um custo da mesma ordem ou menor que o de Moor et al. e do TEW3S, e muito menor que o do modelo comercial avaliado por Wong et al. (2021).
+Além disso, o projeto relata o que a maior parte da literatura omite: a AUPRC, a calibração e o custo do alerta. Com a regra do silêncio de 6h, o alerta antecipa 86% das sepses e 88% dos choques com 1,25 e 0,50 alarme por dia nas estadias sem o evento (na sepse, contando só as horas com SOFA < 2). É um custo da mesma ordem ou menor que o de Moor et al. e do TEW3S, e muito menor que o do modelo comercial avaliado por Wong et al. (2021).
 
-**As limitações são, em grande parte, as da área.** Os modelos foram desenvolvidos e testados num único centro (o BIDMC, pela MIMIC-IV), e a experiência de Moor et al. e do PhysioNet 2019 mostra que o desempenho cai em outros hospitais. A avaliação é retrospectiva: só estudos prospectivos como o TREWS e o COMPOSER mostraram associação do alerta com menor mortalidade. E, como apontam Kamran et al. (2024), parte do sinal aparece quando a equipe já está agindo: antes de qualquer suspeita de infecção, a AUPRC da sepse cai de 0,095 para 0,025, embora a AUROC se mantenha em 0,81, muito acima dos 0,47 do modelo comercial no mesmo recorte.
+**As limitações são, em grande parte, as da área.** Os modelos foram desenvolvidos e testados num único centro (o BIDMC, pela MIMIC-IV), e a experiência de Moor et al. e do PhysioNet 2019 mostra que o desempenho cai em outros hospitais. A avaliação é retrospectiva: só estudos prospectivos como o TREWS e o COMPOSER mostraram associação do alerta com menor mortalidade. E, como apontam Kamran et al. (2024), parte do sinal aparece quando a equipe já está agindo: antes de qualquer suspeita de infecção, a AUPRC da sepse cai de 0,095 para 0,025, embora a AUROC se mantenha em 0,81, muito acima dos 0,47 do modelo comercial no mesmo recorte. Há também limitações próprias do projeto: o choque usa só o lactato da gasometria (com o lactato anotado na `chartevents`, haveria 7,3% mais choques), o SOFA conta os exames pela coleta, e o teste foi olhado uma vez antes da avaliação final.
 
 **Os próximos passos naturais seguem dessas limitações:**
 
