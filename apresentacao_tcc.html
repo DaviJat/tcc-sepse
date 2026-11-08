@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sepse e choque séptico na MIMIC-IV</title>
+<style>
+  :root {
+    --tinta: #1d1d1b; --tinta-2: #52514e; --mudo: #898781; --linha: #e1e0d9;
+    --fundo: #fcfcfb; --fundo-2: #f3f2ee; --azul: #2a78d6; --azul-escuro: #1c5aa6;
+    --azul-claro: #e8f1fc; --azul-medio: #b9d3f3;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--tinta); font-size: 14px; line-height: 1.45;
+         font-family: "Noto Sans", "Segoe UI", "DejaVu Sans", Arial, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 40px; }
+  header h1 { font-size: 24px; line-height: 1.2; margin: 0 0 4px; letter-spacing: -0.3px; }
+  header p { margin: 0; color: var(--tinta-2); }
+  header .meta { color: var(--mudo); font-size: 12.5px; margin-top: 2px; }
+  .pergunta { margin: 14px 0; background: var(--azul-claro); border-left: 4px solid var(--azul); padding: 10px 14px;
+              font-weight: 600; font-size: 15.5px; border-radius: 3px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 6px; }
+  .kpi { background: #fff; border: 1px solid var(--linha); border-radius: 6px; padding: 8px 12px; }
+  .kpi .rot { font-size: 12px; color: var(--tinta-2); }
+  .kpi .val { font-size: 24px; font-weight: 750; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .kpi .sub { font-size: 11.5px; color: var(--mudo); }
+  section { margin-top: 20px; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--azul-escuro); margin: 0 0 8px;
+       padding-bottom: 4px; border-bottom: 1.5px solid var(--azul); }
+  h3 { font-size: 14px; margin: 0 0 5px; }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  ul { margin: 0; padding-left: 17px; }
+  li { margin-bottom: 3px; }
+  li::marker { color: var(--azul); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 4px 7px; border-bottom: 1px solid var(--linha); text-align: left; vertical-align: top; }
+  th { background: var(--fundo-2); font-weight: 650; font-size: 12.5px; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.hl td { background: var(--azul-claro); font-weight: 650; }
+  table.dec td:first-child { white-space: nowrap; color: var(--azul-escuro); font-weight: 700; width: 64px; }
+  table.dec td:nth-child(2) { font-weight: 600; width: 46%; }
+  table.dec td:nth-child(3) { color: var(--tinta-2); }
+  .nota { font-size: 12px; color: var(--mudo); margin: 5px 0 0; }
+  .matrizes { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .matriz { display: grid; grid-template-columns: 118px 1fr 1fr; gap: 3px; font-size: 12.5px; }
+  .matriz .h { text-align: center; color: var(--tinta-2); font-weight: 600; }
+  .matriz .r { color: var(--tinta-2); font-weight: 600; display: flex; align-items: center; line-height: 1.2; }
+  .matriz .c { text-align: center; border-radius: 3px; padding: 5px 4px; line-height: 1.2; }
+  .matriz .c b { font-size: 17px; font-variant-numeric: tabular-nums; }
+  .c.forte { background: var(--azul); color: #fff; }
+  .c.medio { background: var(--azul-medio); }
+  .c.fraco { background: var(--azul-claro); }
+  .leitura { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  .leitura div { background: #fff; border: 1px solid var(--linha); border-radius: 6px; padding: 8px 10px; font-size: 12.5px;
+                 color: var(--tinta-2); }
+  .leitura b { display: block; color: var(--tinta); font-size: 13px; margin-bottom: 2px; }
+  .refs { font-size: 11.5px; color: var(--tinta-2); padding-left: 0; list-style: none; columns: 2; column-gap: 18px; }
+  .refs li { break-inside: avoid; margin-bottom: 3px; }
+  @media (max-width: 760px) {
+    .g2, .matrizes, .leitura { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: 1fr 1fr; }
+    .refs { columns: 1; }
+    main { padding: 20px 16px 32px; }
+  }
+  @media print {
+    @page { size: A4; margin: 12mm; }
+    body { font-size: 11.5px; background: #fff; }
+    main { padding: 0; max-width: none; }
+    section, table, .matrizes, .leitura { break-inside: avoid; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Predição de sepse e choque séptico com aprendizado de máquina na MIMIC-IV</h1>
+  <p>Resumo do projeto: dados, pré-processamento, abordagem, principais decisões, resultados e comparação com a literatura</p>
+  <p class="meta">Davi Jatobá Galdino · TCC · resultados da execução de 04 a 08/11/2026, com a revisão das matrizes de confusão (decisões 28 a 30)</p>
+</header>
+
+<div class="pergunta">A cada hora de UTI, com os dados das últimas 12 horas, prever se o paciente vai ter sepse, ou choque séptico, nas próximas 6 horas.</div>
+
+<div class="kpis">
+  <div class="kpi"><div class="rot">Sepse · AUROC no teste</div><div class="val">0,859</div><div class="sub">SOFA: 0,564</div></div>
+  <div class="kpi"><div class="rot">Sepse · AUPRC no teste</div><div class="val">0,101</div><div class="sub">10× o acaso (0,011)</div></div>
+  <div class="kpi"><div class="rot">Choque · AUROC no teste</div><div class="val">0,927</div><div class="sub">SOFA: 0,802</div></div>
+  <div class="kpi"><div class="rot">Choque · AUPRC no teste</div><div class="val">0,065</div><div class="sub">28× o acaso (0,0023)</div></div>
+</div>
+
+<section class="g2">
+  <div>
+    <h2>Dados</h2>
+    <ul>
+      <li><b>MIMIC-IV v3.1</b> (BIDMC, Boston, 2008–2019), em PostgreSQL. As 28 tabelas verificadas pelo script de validação tinham a contagem de linhas esperada.</li>
+      <li><b>94.458 estadias de UTI</b> de 65.366 pacientes adultos.</li>
+      <li><b>25.679 sepses</b> (27,2% das estadias) e <b>5.972 choques</b> (6,3%; mortalidade de 46,1%).</li>
+      <li>65 conceitos da <i>mimic-code</i>: SOFA horário, sinais vitais, exames, gasometria, diurese, vasopressores e ventilação.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Eventos (Sepsis-3)</h2>
+    <ul>
+      <li><b>Sepse:</b> suspeita de infecção (antibiótico IV em cada um dos 3 dias e hemocultura) e SOFA ≥ 2 entre 48h antes e 24h depois. O <b>início</b> é o começo do episódio de SOFA ≥ 2. Só as horas com SOFA &lt; 2 são avaliadas.</li>
+      <li><b>Choque:</b> sepse com vasopressor e lactato &gt; 2 mmol/L a até 6h um do outro. O início é o último dos critérios, e nunca antes do início da sepse. Todas as estadias são avaliadas.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="g2">
+  <div>
+    <h2>Pré-processamento</h2>
+    <ul>
+      <li><b>Janelas deslizantes:</b> uma por hora a partir da 12ª hora de UTI, com 12h de dados (24h para os exames). O rótulo é 1 se o evento começa nas 6h seguintes.</li>
+      <li><b>Grade:</b> sepse com 954.080 janelas (1,05% positivas); choque com 3.809.201 (0,23%).</li>
+      <li><b>219 atributos</b> em 6 blocos (sinais vitais, exames, diurese, SOFA, demografia e tratamentos). Cada variável vira nº de medições, média, mínimo, máximo, último valor e tendência.</li>
+      <li><b>Limpeza:</b> valores impossíveis viram ausentes (34.913 medições). Os exames entram pelo horário do resultado.</li>
+      <li><b>Vazamento:</b> ficam de fora o óbito, o CID, antibióticos e culturas; no choque, também o lactato, o vasopressor, o SOFA cardiovascular e as contagens de gasometria.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Abordagem</h2>
+    <ul>
+      <li><b>Divisão por paciente</b> em 5 partes: a parte 0 é o teste (11.615 pacientes), e as partes 1 a 4 são o treino, com validação cruzada.</li>
+      <li><b>Modelos:</b> Regressão Logística, Random Forest, XGBoost e LightGBM.</li>
+      <li><b>Desbalanceamento:</b> todas as positivas e 5% das negativas no treino, com peso 1/fração nas métricas.</li>
+      <li><b>Seleção</b> por blocos (sepse: exames, sinais vitais, demografia, tratamentos e SOFA; choque: exames, sinais vitais e tratamentos) e busca aleatória de hiperparâmetros.</li>
+      <li><b>Métrica principal: AUPRC</b>, comparada com o acaso; a AUROC é secundária. IC 95% por bootstrap de pacientes.</li>
+      <li><b>Alerta:</b> a regra e o limiar são escolhidos na parte 4, em dois pontos de operação: alertar 80% ou 50% das estadias com o evento. O custo é medido por estadia e por alarme.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2>Principais decisões</h2>
+  <table class="dec">
+    <tr><th>Nº</th><th>Escolha</th><th>Por quê</th></tr>
+    <tr><td>3</td><td>Sepse no estilo do PhysioNet 2019 (antibiótico em 3 dias + hemocultura)</td><td>Tira a profilaxia cirúrgica e o rastreamento</td></tr>
+    <tr><td>1 · 23</td><td>O início da sepse é o começo do episódio de SOFA ≥ 2</td><td>Em dois terços dos casos, o início antigo era o pedido da cultura, uma ação da equipe</td></tr>
+    <tr><td>24</td><td>Conjunto em risco: a sepse só é avaliada com SOFA &lt; 2</td><td>Quem já tem SOFA ≥ 2 não pode começar sepse; eram 67% das negativas, e fáceis</td></tr>
+    <tr><td>20</td><td>Janelas horárias, no lugar de um exemplo por estadia</td><td>O sorteio do momento dos negativos criava viés; só as janelas medem os alarmes</td></tr>
+    <tr><td>7</td><td>O choque é previsto entre todas as estadias, e não só entre as sepses</td><td>É como o alerta rodaria na UTI</td></tr>
+    <tr><td>6 · 14 · 16</td><td>O choque exige lactato, e o modelo não vê lactato, vasopressor nem contagens de gasometria</td><td>Esses atributos entregariam o rótulo; sem a acidose, a AUROC vai de 0,912 para 0,907</td></tr>
+    <tr><td>13 · 15</td><td>Exames pelo horário do resultado; valores impossíveis viram ausentes</td><td>Pela coleta, o modelo veria o futuro; e o artefato aparecia mais nos pacientes graves</td></tr>
+    <tr><td>21</td><td>5% das negativas no treino, com peso nas métricas</td><td>Milhões de janelas, e métricas na proporção real</td></tr>
+    <tr><td>22 · 27</td><td>Alerta com silêncio após cada alarme, escolhido na validação</td><td>O teste só mede; nada é ajustado nele</td></tr>
+    <tr><td>28</td><td>O choque nunca começa antes da sepse</td><td>23% dos choques vinham antes, quase todos por menos de 1h, porque o SOFA é horário</td></tr>
+    <tr><td>29</td><td>Dois pontos de operação (80% e 50%) e os alarmes falsos contados um a um</td><td>Com 80%, 56% das estadias sem sepse recebiam alarme: o custo precisa ser escolhido, e não só medido</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Resultados no teste</h2>
+  <div class="g2">
+    <div>
+      <h3>Por janela (cada hora é um caso)</h3>
+      <table>
+        <tr><th>Modelo</th><th class="n">Sepse AUPRC · AUROC</th><th class="n">Choque AUPRC · AUROC</th></tr>
+        <tr class="hl"><td>LightGBM melhorado (final)</td><td class="n">0,101 · 0,859</td><td class="n">0,065 · 0,927</td></tr>
+        <tr><td>LightGBM (partida)</td><td class="n">0,103 · 0,860</td><td class="n">0,066 · 0,927</td></tr>
+        <tr><td>XGBoost</td><td class="n">0,098 · 0,857</td><td class="n">0,067 · 0,929</td></tr>
+        <tr><td>Regressão Logística</td><td class="n">0,080 · 0,832</td><td class="n">0,041 · 0,914</td></tr>
+        <tr><td>Random Forest</td><td class="n">0,070 · 0,839</td><td class="n">0,044 · 0,918</td></tr>
+        <tr><td>SOFA · qSOFA (AUROC)</td><td class="n">0,564 · 0,566</td><td class="n">0,802 · 0,652</td></tr>
+        <tr><td>Ao acaso (AUPRC)</td><td class="n">0,011</td><td class="n">0,0023</td></tr>
+      </table>
+      <p class="nota">IC 95% da AUPRC do LightGBM (partida): 0,086–0,126 (sepse) e 0,050–0,087 (choque); o melhorado empata com ele. Teste: 181.463 janelas de sepse e 758.945 de choque.</p>
+      <p class="nota"><b>Populações diferentes:</b> o modelo de sepse só avalia as horas com SOFA &lt; 2 a partir de 12h de UTI (6.549 das 18.892 estadias do teste); o de choque avalia todas (16.076). Todo choque é uma sepse, mas 299 dos 331 choques são de pacientes que chegaram a 12h de UTI já com sepse: só 32 estão também entre as 430 sepses.</p>
+    </div>
+    <div>
+      <h3>Por estadia, com o silêncio de 6h, nos dois pontos de operação</h3>
+      <div class="matrizes">
+        <div class="matriz">
+          <div class="h" style="grid-column:1/-1;text-align:left">Sepse · ponto de 80%</div>
+          <div></div><div class="h">com alarme</div><div class="h">sem alarme</div>
+          <div class="r">com sepse (430)</div><div class="c forte"><b>355</b><br>83%</div><div class="c fraco"><b>75</b><br>17%</div>
+          <div class="r">sem sepse (6.119)</div><div class="c medio"><b>2.838</b><br>46%</div><div class="c medio"><b>3.281</b><br>54%</div>
+        </div>
+        <div class="matriz">
+          <div class="h" style="grid-column:1/-1;text-align:left">Sepse · ponto de 50%</div>
+          <div></div><div class="h">com alarme</div><div class="h">sem alarme</div>
+          <div class="r">com sepse (430)</div><div class="c forte"><b>262</b><br>61%</div><div class="c medio"><b>168</b><br>39%</div>
+          <div class="r">sem sepse (6.119)</div><div class="c fraco"><b>1.295</b><br>21%</div><div class="c forte"><b>4.824</b><br>79%</div>
+        </div>
+        <div class="matriz">
+          <div class="h" style="grid-column:1/-1;text-align:left">Choque · ponto de 80%</div>
+          <div></div><div class="h">com alarme</div><div class="h">sem alarme</div>
+          <div class="r">com choque (331)</div><div class="c forte"><b>290</b><br>88%</div><div class="c fraco"><b>41</b><br>12%</div>
+          <div class="r">sem choque (15.745)</div><div class="c fraco"><b>4.229</b><br>27%</div><div class="c forte"><b>11.516</b><br>73%</div>
+        </div>
+        <div class="matriz">
+          <div class="h" style="grid-column:1/-1;text-align:left">Choque · ponto de 50%</div>
+          <div></div><div class="h">com alarme</div><div class="h">sem alarme</div>
+          <div class="r">com choque (331)</div><div class="c medio"><b>182</b><br>55%</div><div class="c medio"><b>149</b><br>45%</div>
+          <div class="r">sem choque (15.745)</div><div class="c fraco"><b>1.439</b><br>9%</div><div class="c forte"><b>14.306</b><br>91%</div>
+        </div>
+      </div>
+      <table style="margin-top:10px">
+        <tr><th></th><th class="n">Sepse 80%</th><th class="n">Sepse 50%</th><th class="n">Choque 80%</th><th class="n">Choque 50%</th></tr>
+        <tr><td>Alarmes falsos por verdadeiro</td><td class="n">19,8</td><td class="n">8,8</td><td class="n">50,9</td><td class="n">19,1</td></tr>
+        <tr><td>Alarmes por dia, sem o evento</td><td class="n">1,00</td><td class="n">0,33</td><td class="n">0,47</td><td class="n">0,11</td></tr>
+        <tr><td>VPP por estadia</td><td class="n">11%</td><td class="n">17%</td><td class="n">6%</td><td class="n">11%</td></tr>
+      </table>
+      <p class="nota">Com alarme: nas 6h antes do evento, para quem o teve; em qualquer hora, para quem não o teve (na sepse, só as horas com SOFA &lt; 2). Alarme falso: numa estadia sem o evento; os precoces (o evento vem mais de 6h depois; 2 a 3 por verdadeiro) ficam à parte.</p>
+    </div>
+  </div>
+  <div class="leitura">
+    <div><b>Ordena bem</b>Em 86% (sepse) e 93% (choque) dos pares, o modelo dá um escore maior à hora que antecede o evento. O SOFA fica perto do acaso na sepse.</div>
+    <div><b>Precisão baixa, evento raro</b>Só 1% e 0,23% das horas são positivas. A AUPRC fica 10 e 28 vezes acima do acaso, mas no ponto de 80% há 20 e 51 alarmes falsos por verdadeiro.</div>
+    <div><b>O ponto de operação define o custo</b>De 80% para 50%, os alarmes falsos por verdadeiro caem de 19,8 para 8,8 (sepse) e de 50,9 para 19,1 (choque); o alerta passa a pegar 61% e 55% dos eventos. As melhorias do modelo empataram.</div>
+    <div><b>Gravidade, mais que momento</b>Antes de qualquer suspeita de infecção, a sepse cai para AUROC de 0,824 e AUPRC de 0,030. Boa parte dos alarmes falsos cai em pacientes já com suspeita de infecção ou com sepse.</div>
+  </div>
+</section>
+
+<section class="g2">
+  <div>
+    <h2>Comparação com a literatura</h2>
+    <table>
+      <tr><th>Trabalho</th><th>Evento</th><th class="n">AUROC</th></tr>
+      <tr class="hl"><td>Este projeto</td><td>Sepse em 6h, horária</td><td class="n">0,859</td></tr>
+      <tr><td>Moor et al. 2023</td><td>Sepse, horária</td><td class="n">0,846 · 0,761 ext.</td></tr>
+      <tr><td>Cohen et al. 2024</td><td>Sepse em 6h (MIMIC-III)</td><td class="n">0,832</td></tr>
+      <tr><td>Epic (Wong 2021)</td><td>Sepse, modelo comercial</td><td class="n">0,63</td></tr>
+      <tr class="hl"><td>Este projeto</td><td>Choque em 6h, todas as estadias</td><td class="n">0,927</td></tr>
+      <tr><td>Liu et al. 2019</td><td>Pré-choque, só sepses</td><td class="n">0,93</td></tr>
+      <tr><td>TREWScore · LiSep LSTM</td><td>Choque (Sepsis-2)</td><td class="n">0,83</td></tr>
+    </table>
+    <p class="nota">Custo do alerta: Moor et al. com 1,4 alarme falso por verdadeiro e o TEW3S (Kim 2024) com 4, em populações com mais eventos (18,8% e 37% das estadias); o projeto, com 19,8 e 50,9 no ponto de 80% e 8,8 e 19,1 no de 50% (6,6% e 2,1% das estadias com o evento), tem custo maior. O Epic perde 67% das sepses. As unidades diferem entre os estudos e só permitem comparar a ordem de grandeza. As AUROCs de 0,93 a 1,00 vêm em geral de desenhos mais fáceis.</p>
+  </div>
+  <div>
+    <h2>Limitações e próximos passos</h2>
+    <ul>
+      <li><b>Um único centro</b>, sem validação externa. Em Moor et al., a AUROC caiu de 0,85 para 0,76 fora do hospital de origem.</li>
+      <li><b>Retrospectivo:</b> não mede o efeito do alerta na mortalidade.</li>
+      <li><b>Valor preditivo baixo</b>: o modelo reconhece mais o paciente grave do que o momento da piora.</li>
+      <li><b>Definições:</b> só o lactato da gasometria (com o da <i>chartevents</i>, haveria 7,3% mais choques) e sem verificar a reposição volêmica.</li>
+      <li>O teste foi olhado em 22/10 e em 30/10; as revisões que vieram disso (decisões 23, 24 e 28 a 30) estão registradas.</li>
+      <li><b>Próximos passos:</b> validar na eICU ou numa base brasileira, testar outros horizontes (4h e 12h) e fazer uma avaliação prospectiva.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2>Referências</h2>
+  <ul class="refs">
+    <li>Cohen, S. N. et al. (2024). Subtle variation in sepsis-III definitions markedly influences predictive performance within and across methods. <i>Scientific Reports</i>, 14:1920.</li>
+    <li>Fagerström, J. et al. (2019). LiSep LSTM: a machine learning algorithm for early detection of septic shock. <i>Scientific Reports</i>, 9:15132.</li>
+    <li>Henry, K. E. et al. (2015). A targeted real-time early warning score (TREWScore) for septic shock. <i>Sci. Transl. Med.</i>, 7(299):299ra122.</li>
+    <li>Kamran, F. et al. (2024). Evaluation of sepsis prediction models before onset of treatment. <i>NEJM AI</i>, 1(3).</li>
+    <li>Kim, G. et al. (2024). Development of continuous warning system for timely prediction of septic shock. <i>Frontiers in Physiology</i>, 15:1389693.</li>
+    <li>Liu, R. et al. (2019). Data-driven discovery of a novel sepsis pre-shock state predicts impending septic shock in the ICU. <i>Scientific Reports</i>, 9:6145.</li>
+    <li>Moor, M. et al. (2023). Predicting sepsis using deep learning across international sites. <i>eClinicalMedicine</i>, 62:102124.</li>
+    <li>Reyna, M. A. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/CinC Challenge 2019. <i>Crit. Care Med.</i>, 48(2):210–217.</li>
+    <li>Wong, A. et al. (2021). External validation of a widely implemented proprietary sepsis prediction model. <i>JAMA Intern. Med.</i>, 181(8):1065–1070.</li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>

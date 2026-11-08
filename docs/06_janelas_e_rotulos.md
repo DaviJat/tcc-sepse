@@ -57,20 +57,20 @@ entrada                                                    t₀ do evento
 ```
 
 - **Decisão 2 (revista):** um evento que começa antes de 12h de UTI não gera janela positiva, porque não há uma janela inteira dentro da UTI antes dele, e a estadia não gera janelas daquele alvo. No desenho por estadia, essas estadias eram excluídas, e foi por isso que o choque virou o modelo principal em 08/10: a maior parte das sepses começava antes ou logo no início da UTI.
-- **Os t₀:** na sepse, o início do episódio de SOFA ≥ 2 que contém o `sofa_time` (`sofa_onset_time`, decisões 1 e 23); no choque, o t₀ do notebook 03.
+- **Os t₀:** na sepse, o início do episódio de SOFA ≥ 2 que contém o `sofa_time` (`sofa_onset_time`, decisões 1 e 23); no choque, o t₀ do notebook 03, que desde 04/11 nunca vem antes do t₀ da sepse (decisão 28).
 - **Estadias sem o evento** geram janelas negativas até 6h antes da saída da UTI. As 14 estadias sem horário de saída registrado não geram janelas.
 - **Uma estadia com sepse gera janelas de choque** até o choque ou até o fim do período de busca (72h depois da âncora do choque, o primeiro entre a suspeita e o `sofa_time`, ou a saída da UTI), mesmo depois da sepse: o modelo de choque acompanha todas as estadias (decisão 7). As janelas antes do início da busca também são negativas (141.232, em 1.737 estadias): antes do episódio de sepse, o paciente não está em choque séptico por definição.
 - **O positivo não exige o horizonte dentro da UTI**, e o negativo exige: uma janela é positiva se o evento começa nas 6h seguintes, mesmo que a estadia termine antes do fim do horizonte. O efeito é desprezível (97 positivas de sepse e 42 de choque com o horizonte passando da saída; em 8 estadias, o `sofa_onset_time` cai até 3,3h depois da saída, porque o `endtime` horário do SOFA passa do `outtime`).
-- **Conferências automáticas** (notebook 04, seção 9): nenhuma janela depois do evento, janela inteira e momento da predição dentro da UTI, positivas com o evento nas próximas 6h, negativas com o horizonte observado, nenhuma janela de sepse com SOFA ≥ 2, nenhum paciente em duas partes. As 12 passaram na execução de 29/10.
+- **Conferências automáticas** (notebook 04, seção 9): nenhuma janela depois do evento, janela inteira e momento da predição dentro da UTI, positivas com o evento nas próximas 6h, negativas com o horizonte observado, nenhuma janela de sepse com SOFA ≥ 2, nenhum paciente em duas partes e, desde 04/11, nenhum t₀ do choque antes do t₀ da sepse (decisão 28). As 13 passaram na execução de 04/11.
 
-Na exploração inicial (com a `sepsis3` da mimic-code e o t₀ no primeiro critério), a grade da sepse tinha **2,27 milhões de janelas, 0,66% positivas**. Na execução de 29/10, a grade tem 3.808.560 janelas de 80.346 estadias:
+Na exploração inicial (com a `sepsis3` da mimic-code e o t₀ no primeiro critério), a grade da sepse tinha **2,27 milhões de janelas, 0,66% positivas**. Na execução de 04/11, a grade tem 3.809.298 janelas de 80.353 estadias (em 29/10, antes da decisão 28, 3.808.560 de 80.346):
 
 | | Sepse | Choque |
 |---|---:|---:|
-| Janelas | 954.080 | 3.808.313 |
-| Janelas positivas | 9.981 (1,05%) | 8.865 (0,23%) |
-| Estadias com janelas | 33.564 | 80.322 |
-| Estadias com janelas positivas | 2.153 | 1.658 |
+| Janelas | 954.080 | 3.809.201 |
+| Janelas positivas | 9.981 (1,05%) | 8.874 (0,23%) |
+| Estadias com janelas | 33.564 | 80.339 |
+| Estadias com janelas positivas | 2.153 | 1.661 |
 
 ### 3.1. O conjunto em risco da sepse (decisão 24)
 
@@ -98,22 +98,41 @@ O notebook 04 descreve a grade com:
 - **a proporção de positivos ao longo da estadia** e o número de janelas por hora;
 - **quanto cada estadia contribui:** as estadias longas têm muito mais janelas que as curtas. Por isso as métricas também são calculadas **por estadia** (documento 08).
 
-Na execução de 29/10, só 2.158 das 25.679 sepses (8,4%) começam com 12h ou mais de UTI, e 2.153 geram janelas positivas (nas outras 5, o t₀ cai exatamente na hora 12, que não tem janela anterior, ou depois da saída de uma estadia curta); 20.933 começam nas primeiras 6h e 269 antes da entrada. No choque, 1.660 dos 5.987 (27,7%) geram janelas positivas. A estadia mediana gera 32 janelas, e as 10% mais longas concentram 38,2% das janelas.
+Na execução de 04/11, só 2.158 das 25.679 sepses (8,4%) começam com 12h ou mais de UTI, e 2.153 geram janelas positivas (nas outras 5, o t₀ cai exatamente na hora 12, que não tem janela anterior, ou depois da saída de uma estadia curta); 20.933 começam nas primeiras 6h e 269 antes da entrada. No choque, 1.663 dos 5.972 (27,8%) geram janelas positivas. A estadia mediana gera 32 janelas, e as 10% mais longas concentram 38,2% das janelas.
+
+**Por que o teste do choque tem mais estadias que o da sepse** (revisão de 04/11, notebook 08, seção 3). Todo choque séptico é uma sepse, mas os dois modelos avaliam populações diferentes. Na execução de 04/11, das 18.892 estadias do teste:
+
+| | Sepse | Choque |
+|---|---:|---:|
+| Com o evento em algum momento | 5.281 | 1.203 |
+| … começa até 12h de UTI (fora do modelo) | 4.850 | 872 |
+| Avaliadas pelo modelo | 6.549 | 16.076 |
+| … com o evento (as positivas) | 430 | 331 |
+| … sem o evento (as negativas) | 6.119 | 15.745 |
+| Fora do modelo, sem o evento | 7.492 | 1.944 |
+| … com menos de 18h de UTI | 1.736 | 1.938 |
+| … sem nenhuma hora com SOFA < 2 depois de 12h (só na sepse) | 5.753 | 3 |
+
+Três estadias do teste não têm horário de saída e não entram em nenhuma das duas últimas linhas. Em 29/10, antes da decisão 28, o choque tinha 1.210 estadias com o evento e 332 positivas, e a sepse era a mesma.
+
+- **O modelo de sepse avalia menos de metade das estadias:** as que chegam a 12h de UTI já com sepse (92% das sepses) e as que nunca têm SOFA < 2 ficam fora dele. O de choque avalia quase todas.
+- **Os choques avaliados quase não estão entre as sepses avaliadas:** das 331 estadias positivas do choque, 299 são de pacientes cuja sepse começou até 12h de UTI, e só 32 também são positivas da sepse. Nenhuma estadia com choque deixa de ter sepse. O paciente típico do modelo de choque já chegou com sepse, e o alerta prevê a piora para choque; o do modelo de sepse ainda não tem disfunção.
+- **A proporção entre os eventos muda:** na base inteira há 4,3 sepses por choque (25.679 e 5.972); entre as positivas dos modelos, 1,3 (2.153 e 1.661 estadias), porque a sepse começa muito mais cedo que o choque.
 
 ## 5. A divisão por paciente
 
 Os pacientes são divididos **uma vez só** em 5 partes, estratificadas por estadia (se a estadia tem janelas positivas de sepse e de choque). A **parte 0 é o teste**, guardado até o fim; as partes 1 a 4 são o treino e a validação cruzada.
 
-- **O estrato depende dos rótulos:** uma mudança no t₀ da sepse (como a decisão 23) muda também a divisão, e com ela o teste, dos dois alvos.
+- **O estrato depende dos rótulos, e por isso a divisão fica gravada** (decisão 30, 04/11). Até 29/10, ela era refeita a cada execução, e uma mudança no t₀ da sepse (como a decisão 23) mudava também a divisão, e com ela o teste, dos dois alvos. Desde 04/11, `divisao_pacientes.parquet` guarda a parte de cada paciente, com as partes da execução de 29/10, e as execuções seguintes a reaproveitam: a decisão 28, que muda algumas janelas do choque, não troca os pacientes do teste.
 - **Por paciente:** todas as estadias e janelas de um paciente ficam na mesma parte. 48% das estadias são de pacientes com mais de uma, e as janelas vizinhas de uma estadia são quase iguais ([documento 02](02_exploracao_das_tabelas.md), seção 6.6).
-- **O resultado** (execução de 29/10): as partes têm 11.531 a 11.615 pacientes e cerca de 16 mil estadias com janelas (18.891 a 18.892 estadias no total, contando as que não geram janelas) e 755 a 767 mil janelas cada, com 1,01% a 1,08% de positivas na sepse e 0,23% a 0,24% no choque. O teste tem 11.615 pacientes, 16.079 estadias e 758.673 janelas, com 1.927 positivas de sepse e 1.744 de choque.
+- **O resultado** (execução de 04/11, com a divisão gravada de 29/10): as partes têm 11.533 a 11.615 pacientes com janelas e cerca de 16 mil estadias com janelas (18.891 a 18.892 estadias no total, contando as que não geram janelas) e 755 a 767 mil janelas cada, com 1,01% a 1,08% de positivas na sepse e 0,23% a 0,24% no choque. O teste tem 11.615 pacientes, 16.081 estadias e 758.964 janelas, com 1.927 positivas de sepse (as mesmas de 29/10) e 1.740 de choque (1.744 em 29/10).
 - **O defeito do `StratifiedGroupKFold`** (scikit-learn 1.7.2): com `shuffle=True`, ele embaralha as contagens de classe sem embaralhar os grupos e desfaz a estratificação (num teste com dados sintéticos, a diferença de positivos entre as partes chegou a 1,3 ponto). `partes_por_paciente` renumera os pacientes ao acaso, com a semente fixa, e roda sem `shuffle` (a diferença caiu para 0,02).
 
 ## 6. O desbalanceamento no treino (decisão 21)
 
 São milhões de janelas, quase todas negativas, e o treino com todas não cabe na memória da máquina. O treino usa **todas as janelas positivas e 5% das negativas** (`FRACAO_NEGATIVOS`). O modelo final da sepse (notebook 09, decisões 25 e 27) usa 15%, porque o passo de mais negativas foi aceito na validação cruzada; o do choque continua com 5%.
 
-- **O sorteio é uniforme:** cada janela recebe um número aleatório fixo (`sorteio`), e a negativa entra se ele for menor que a fração. Como não depende da hora nem da estadia, a distribuição das horas das negativas não muda (o notebook 04, seção 8, confere). Sortear um número fixo de janelas por estadia, ao contrário, daria mais peso às estadias curtas e recriaria o viés do momento da predição.
+- **O sorteio é uniforme:** cada janela recebe um número fixo entre 0 e 1 (`sorteio`), e a negativa entra se ele for menor que a fração. Desde 04/11 (decisão 30), o número vem de um hash da estadia e da hora, com a semente como chave, e cada janela mantém o seu número entre as execuções, mesmo quando outras janelas entram ou saem da grade; antes, era a posição da janela numa sequência aleatória, e qualquer mudança no número de janelas trocava a amostra de treino inteira. Como não depende da hora nem da estadia, a distribuição das horas das negativas não muda (o notebook 04, seção 8, confere). Sortear um número fixo de janelas por estadia, ao contrário, daria mais peso às estadias curtas e recriaria o viés do momento da predição.
 - **Os pesos:** cada negativa sorteada recebe o peso 1 / fração nas métricas, para que a AUPRC, a especificidade e o valor preditivo positivo valham para a proporção real de positivos. Os modelos são treinados sem pesos.
 - **O teste usa todas as janelas**, sem sorteio.
 
@@ -123,6 +142,7 @@ São milhões de janelas, quase todas negativas, e o treino com todas não cabe 
 |---|---|
 | `estadias_physionet_internacao.parquet` | Uma linha por estadia: identificadores, UTI de entrada, entrada e saída, os horários dos eventos em horas desde a entrada (`t0_sepse_h`, `t0_choque_h`, `primeira_suspeita_h`, `confirmacao_sepse_h`, `fim_busca_choque_h`), a marcação da decisão 6 e a parte |
 | `janelas_physionet_internacao_j12_h6.parquet` | Uma linha por estadia e hora: `stay_id`, `subject_id`, `hora`, `rotulo_sepse`, `rotulo_choque`, `parte` e `sorteio` |
+| `divisao_pacientes.parquet` | A parte de cada paciente (`subject_id`, `parte`), gravada uma vez só (decisão 30) |
 
 ## Referências citadas
 - Lubin, J. H., Gail, M. H. (1984). Biased selection of controls for case-control analyses of cohort studies. *Biometrics*, 40(1):63–75.

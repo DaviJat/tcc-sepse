@@ -69,7 +69,7 @@ Com a regra atual, o paciente que recebe o antibiótico no pronto-socorro e sobe
 |---|---:|---:|
 | Estadias com sepse | 25.188 | 25.679 (+491) |
 | Mortalidade hospitalar das sepses | 25,0% | 24,9% |
-| Estadias com choque | 5.956 | 5.987 |
+| Estadias com choque | 5.956 | 5.987 (5.972 com a decisão 28) |
 
 - Nenhuma sepse sai. As 491 novas têm todas o t₀ (o primeiro critério) antes da entrada na UTI, e a mortalidade hospitalar delas é de 19,8%.
 - 1.318 sepses ficam com a suspeita mais cedo (mediana de 5,5h), e 23 mudam de `sofa_time`.

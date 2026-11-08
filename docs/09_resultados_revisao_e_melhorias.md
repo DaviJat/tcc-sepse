@@ -10,6 +10,8 @@
 >
 > **Revisão dos atributos (29/10):** o modelo de sepse passou a avaliar só as janelas com SOFA < 2 (decisão 24), o peso passou a entrar pelo horário do registro, o choque perdeu as contagens de gasometria (decisão 14) e o sentido (Spearman) do SHAP foi corrigido. Os números deste documento são de antes dessas mudanças.
 >
+> **Revisão de 04/11:** as matrizes de confusão do teste de 30/10 (seção 8.1) mostraram uma incoerência aparente entre as estadias de sepse e de choque e muitos alarmes falsos. O diagnóstico e as decisões 28 a 30 estão na seção 9; a execução dos notebooks 03 a 09 com elas (04 a 08/11), na seção 10.
+>
 > **O que foi feito com esta revisão (29/10):** as opções da seção 5.1 viraram a decisão 23. Da seção 5.2: R3 virou a sensibilidade `SENSIBILIDADE_GASOMETRIA` do notebook 07 (decisão 14); R4 fica como limitação declarada; R5 foi corrigido; R2 é um cuidado de execução (salvar os notebooks antes de fechar o editor); R6 a R8 ficam como estão, pelo efeito baixo. A seção 6 foi cumprida nos documentos 00 a 08, e os números foram atualizados depois da execução final (seção 8).
 
 ## 1. O que a sequência mostrou (notebooks 02 a 05)
@@ -186,5 +188,139 @@ Notebooks 02 a 09 executados com as decisões 19, 23, 24, 26 e 27, o peso pelo h
 - **R3, a sensibilidade sem a gasometria (01/11):** o choque perde pouco sem a gasometria e os marcadores de acidose (AUPRC de 0,037 para 0,036 e AUROC de 0,912 para 0,907 na validação cruzada); o excesso de base não era um substituto do lactato do qual o modelo dependesse.
 - **R4 continua:** sem a regra, a antecedência mediana do primeiro alerta é de 7h na sepse e 13h no choque (notebook 08): o modelo ainda reconhece mais o paciente grave do que o momento exato da piora.
 
+### 8.1. As matrizes de confusão no teste (execução de 30/10)
+
+As contagens abaixo saem das taxas registradas na execução final, aplicadas ao número de positivas e negativas do teste (por janela: a sensibilidade e a especificidade do notebook 08; por estadia: a sensibilidade por estadia e a proporção de estadias sem o evento com alarme do notebook 09). O VPP recalculado com elas é o mesmo do notebook 08. As células "A matriz de confusão" dos notebooks 08 e 09 calculam as mesmas contagens diretamente das predições.
+
+**Por janela, com o alarme a cada hora e o limiar de 80% das janelas positivas (notebook 08).** VP: positiva com alerta; FN: positiva sem alerta; FP: negativa com alerta; VN: negativa sem alerta.
+
+| Alvo | Escore | VP | FN | FP | VN | FP por VP (horas de paciente) |
+|---|---|---|---|---|---|---|
+| Sepse (1.927 positivas, 179.536 negativas) | LightGBM | 1.641 | 286 | 58.852 | 120.684 | 36 |
+| | XGBoost | 1.588 | 339 | 55.621 | 123.915 | 35 |
+| | SOFA | 1.604 | 323 | 126.499 | 53.037 | 79 |
+| Choque (1.744 positivas, 756.828 negativas) | LightGBM | 1.500 | 244 | 115.818 | 641.010 | 77 |
+| | XGBoost | 1.485 | 259 | 108.382 | 648.446 | 73 |
+| | SOFA | 1.490 | 254 | 342.223 | 414.605 | 230 |
+
+**Por estadia, com o modelo melhorado e o silêncio de 6h (notebook 09, o resultado final).** Uma estadia com o evento conta como alertada quando teve alarme nas 6h anteriores a ele; uma estadia sem o evento, quando teve algum alarme (na sepse, só nas horas com SOFA < 2). Por arredondamento da sensibilidade registrada, as contagens podem diferir em uma estadia.
+
+| Alvo | Estadias | Com alarme | Sem alarme |
+|---|---|---|---|
+| Sepse | com o evento (430) | 369 | 61 |
+| | sem o evento (6.119) | 3.416 | 2.703 |
+| Choque | com o evento (332) | 293 | 39 |
+| | sem o evento (15.739) | 4.645 | 11.094 |
+
+Por janela, há cerca de 36 janelas negativas com alerta para cada janela positiva com alerta na sepse e 77 no choque; com o SOFA no mesmo nível de sensibilidade, 79 e 230. Cada janela é uma hora de paciente, e o alerta dispara em toda hora acima do limiar: essas razões medem a discriminação hora a hora, e não quantos alarmes a equipe receberia (seção 9.2). Por estadia, o modelo final deixa passar 61 das 430 sepses e 39 dos 332 choques, e alarma em 56% das estadias sem sepse e 30% das sem choque. As duas matrizes por estadia têm populações diferentes, e por isso a do choque tem mais estadias (seção 9.2).
+
+Estas matrizes levaram à revisão de 04/11 (seção 9).
+
+## 9. A revisão de 04/11: a coerência das matrizes e os alarmes falsos
+
+> Motivada pelas matrizes de confusão do teste de 30/10 (seção 8.1). Os números das seções 9.1 e 9.2 são das execuções de 29 e 30/10 (as populações foram contadas nos arquivos salvos pelo notebook 04 e nas predições do teste salvas pelo notebook 08). Os resultados com as mudanças saem da próxima execução (seção 9.4).
+
+### 9.1. O que foi apontado
+
+1. **O número de estadias parecia incoerente.** Na matriz por estadia, o choque tinha 16.071 estadias e a sepse, 6.549, e as 332 estadias com choque não estavam entre as 430 com sepse. Todo choque séptico é uma sepse, então se esperava que a sepse tivesse mais estadias e que os choques estivessem entre elas.
+2. **Os alarmes falsos eram muitos.** Por janela, 36 janelas negativas com alerta para cada positiva com alerta na sepse e 77 no choque. Por estadia, 56% das estadias sem sepse e 30% das sem choque recebiam algum alarme.
+
+### 9.2. O diagnóstico
+
+**As populações dos dois modelos são diferentes, e isso não é um defeito.** Das 18.892 estadias do teste:
+
+| | Sepse | Choque |
+|---|---:|---:|
+| Com o evento em algum momento | 5.281 | 1.210 |
+| … começa até 12h de UTI (fora do modelo) | 4.850 | 878 |
+| Avaliadas pelo modelo | 6.549 | 16.071 |
+| … com o evento (as positivas da matriz) | 430 | 332 |
+| … sem o evento (as negativas da matriz) | 6.119 | 15.739 |
+| Fora do modelo, sem o evento | 7.492 | 1.943 |
+| … com menos de 18h de UTI | 1.736 | 1.937 |
+| … sem nenhuma hora com SOFA < 2 depois de 12h (só na sepse) | 5.753 | 3 |
+
+- **Na base, a coerência existe:** o teste tem 5.281 estadias com sepse e 1.210 com choque, e nenhum choque sem sepse.
+- **O modelo de sepse avalia menos de metade das estadias:** quem chega a 12h de UTI já com sepse (92% das sepses) não tem o que prever, e quem nunca tem SOFA < 2 está fora do conjunto em risco (decisão 24). O de choque avalia todas as estadias (decisão 7).
+- **Os choques avaliados são, quase todos, de pacientes que já chegaram com sepse:** das 332 estadias positivas do choque, 298 tiveram a sepse até 12h de UTI e ficam fora do modelo de sepse; só 34 são positivas nos dois. O modelo de choque prevê a piora de quem já tem sepse (ou ainda não a tem reconhecida); o de sepse, o início da disfunção em quem ainda não a tem.
+- **As matrizes eram mostradas lado a lado sem dizer isso.** Agora o notebook 08 (seção 3) cruza as duas populações, e o texto das matrizes no notebook 09, o documento 06 (seção 4) e a apresentação dizem quem está em cada uma.
+
+**Um defeito real: o choque começava antes da sepse em 23% dos casos.** Comparando o t₀ do choque com o início da sepse do modelo de sepse, e não com a âncora do período de busca, 1.387 dos 5.987 choques (23,2%) começavam antes da sepse; 1.270 por menos de 1h, pela hora cheia do SOFA, e 117 por mais de 1h, com o lactato e o vasopressor num episódio anterior de SOFA ≥ 2. Entre os 1.660 choques depois de 12h de UTI, eram 33, e 8 das 332 positivas do teste. Virou a decisão 28 ([documento 05](05_definicao_do_choque.md), seção 8).
+
+**Os alarmes falsos: o que é contagem e o que é desempenho.**
+
+- **A matriz por janela conta horas de paciente, e não alarmes.** Com o alerta a cada hora, um paciente sem o evento com o escore alto por 20 horas soma 20 falsos positivos. As razões de 36 e 77 são o inverso do VPP por janela (2,7% e 1,3%) menos um: medem a discriminação hora a hora, e não o que a equipe receberia.
+- **A casa "sem o evento, com alarme" da matriz por estadia conta qualquer alarme na estadia inteira.** As estadias longas acumulam chances de alarme; os alarmes por dia (1,25 e 0,50) não dependem da duração.
+- **O ponto de operação era um só, e alto.** O limiar pegava 80% das estadias com o evento na parte 4, sem olhar o custo. Com um evento raro (1,06% e 0,23% das horas), a sensibilidade alta custa muitos alarmes: o VPP por estadia era de cerca de 10% na sepse (369 das 3.785 estadias com alarme) e de 6% no choque (293 das 4.938).
+- **O projeto não contava os alarmes falsos por verdadeiro,** a unidade de Moor et al. (1,4) e do TEW3S (4), e o documento 10 concluía que o custo do alerta era "da mesma ordem ou menor" comparando unidades diferentes. Na unidade mais próxima que o projeto tinha, por estadia, havia cerca de 9 estadias sem sepse e 16 sem choque alertadas para cada estadia com o evento alertada.
+- **Parte dos alarmes "falsos" cai em pacientes que a equipe já investiga.** No notebook 08, com o alerta a cada hora, 88,8% das 723 estadias com suspeita de infecção sem sepse tinham algum alerta, contra 67,3% das 5.396 sem suspeita.
+- **A discriminação não muda com a contagem:** a AUROC (0,85 e 0,93) e a AUPRC (9 e 25 vezes o acaso) são as mesmas. O que muda é como o custo é medido e como o ponto de operação é escolhido.
+
+### 9.3. O que mudou
+
+| Decisão | Mudança | Onde |
+|---|---|---|
+| 28 | O choque não começa antes da sepse: o t₀ do choque é no mínimo o `sofa_onset_time`, e o lactato e o vasopressor precisam estar a até 6h dele, ou depois | `src/choque.py`; notebook 03, seção 4 (com a conferência); notebook 04, seção 9 (nova conferência) |
+| 29 | Dois pontos de operação, fixados antes de rodar e escolhidos na parte 4: alta sensibilidade (80% das estadias com o evento) e menos alarmes (50%). Seis regras do alerta (com o silêncio de 12h e de 24h). O custo também por alarme (verdadeiros, precoces e falsos; alarmes falsos por verdadeiro) e o VPP por estadia. A tabela de compromisso, de 80% a 40%. As matrizes por estadia nos dois pontos, com os alarmes um a um e as estadias sem o evento com alarme por grupo clínico | `src/modelagem.py` (`alarmes`, `desempenho_alerta`, `tipos_de_alarme`, `matriz_por_estadia`); notebook 09, seções 6 e 7 |
+| 30 | A divisão por paciente gravada em `divisao_pacientes.parquet`, com as partes de 29/10, e o sorteio das negativas por um hash da estadia e da hora | Notebook 04, seções 7 e 8 |
+| — | As populações dos dois modelos cruzadas; a matriz por janela explicada como contagem de horas de paciente | Notebook 08, seções 3 e 4 |
+| — | A comparação do custo do alerta com a literatura corrigida | [Documento 10](10_comparacao_com_a_literatura.md), seções 2 a 4 |
+
+- **Nada foi ajustado ao teste:** as regras e os limiares continuam saindo da parte 4 do treino, e os dois pontos de operação foram fixados antes da nova execução. Mas a revisão foi motivada pelo teste de 30/10, depois do qual o desenho devia ficar congelado: o teste terá sido olhado em 22/10, em 30/10 e na nova execução, e isso fica registrado como limitação.
+- **As funções do alerta foram para `src/modelagem.py`** e reproduzem as do notebook 09 em dados sintéticos (as quatro regras de antes e as métricas por estadia dão o mesmo resultado). O silêncio agora salta de alarme em alarme, em vez de percorrer cada hora acima do limiar.
+- **O que se espera:** a decisão 28 muda poucas estadias do modelo de choque; a 30 mantém os pacientes do teste, e a sepse muda só pela nova amostra de negativas do treino; a 29 não muda os modelos, só o alerta. O ponto de 50% deve reduzir os alarmes falsos à custa de metade dos eventos, e a tabela de compromisso mostra quanto. Com um evento tão raro, nenhum limiar dá sensibilidade alta com poucos alarmes falsos.
+
+### 9.4. O que falta: a nova execução
+
+> **Situação em 08/11:** os três passos foram cumpridos (seção 10).
+
+1. **Executar os notebooks 03 a 09, nesta ordem**, com o banco ligado. O 02 não muda (a sepse é a mesma; o 03 recria a tabela de sepse antes da de choque). O 04 grava a divisão a partir de `estadias_physionet_internacao.parquet` da execução de 29/10, por isso precisa rodar antes de qualquer coisa apagar esse arquivo; o 05 recalcula os atributos; o 06 e o 07 refazem a seleção e a busca; o 08 e o 09 avaliam.
+2. **Atualizar os blocos "Resultado"** dos notebooks 03 a 09, que ainda são de 29 e 30/10, e escrever os das células novas (as populações no notebook 08; a tabela de compromisso, as regras escolhidas e as matrizes no notebook 09).
+3. **Atualizar os números** dos documentos 05 (seções 1, 4, 6 e 8), 06 (seções 3 a 5), 08 (seções 5.1 e 5.2), 09 (uma seção com a nova execução), 10 (seções 2 a 4) e da apresentação.
+
+## 10. A execução de 04 a 08/11 (notebooks 03 a 09)
+
+Notebooks 03 a 09 executados com as decisões 28 a 30. Na primeira execução do notebook 04 com a decisão 30, a divisão veio das estadias salvas em 29/10: os pacientes de cada parte, e com eles o teste, são os mesmos. Os blocos "Resultado" dos notebooks, os documentos 04 a 10 e a apresentação foram atualizados.
+
+| | Execução final (29 e 30/10) | Revisão (04 e 05/11) |
+|---|---|---|
+| Choques | 5.987 | 5.972 (15 a menos pela decisão 28) |
+| Choques antes do início da sepse | 1.387 | 0 (1.459 no mesmo momento) |
+| Choques depois de 12h de UTI | 1.660 | 1.663 |
+| Janelas de choque (positivas) | 3.808.313 (8.865) | 3.809.201 (8.874) |
+| Janelas de sepse (positivas) | 954.080 (9.981) | as mesmas |
+| Teste: pacientes / estadias com janelas | 11.615 / 16.079 | 11.615 / 16.081 (a mesma divisão) |
+| Teste, choque: janelas (positivas) / estadias com o evento | 758.572 (1.744) / 332 | 758.945 (1.740) / 331 |
+| Blocos escolhidos, sepse | exames, vitais, demografia (199 atributos) | + tratamentos e SOFA (215 atributos) |
+| Blocos escolhidos, choque | exames, vitais, demografia (188 atributos) | exames, vitais, tratamentos (178 atributos) |
+| Validação cruzada, LightGBM: AUPRC sepse / choque | 0,078 / 0,037 | 0,084 / 0,041 |
+| Teste, LightGBM: AUPRC [IC 95%] sepse | 0,094 [0,077–0,117] | 0,103 [0,086–0,126] |
+| Teste, LightGBM: AUROC sepse | 0,846 | 0,860 |
+| Teste, LightGBM: AUPRC [IC 95%] choque | 0,054 [0,039–0,074] | 0,066 [0,050–0,087] |
+| Teste, LightGBM: AUROC choque | 0,926 | 0,927 |
+| Sepse antes da suspeita: AUPRC / AUROC | 0,025 / 0,813 | 0,031 / 0,829 |
+| Alerta a cada hora: alertas por dia sem o evento, sepse / choque | 7,3 / 3,6 | 6,6 / 3,4 |
+| Resultado final, modelo melhorado: AUPRC sepse / choque | 0,095 / 0,057 | 0,101 / 0,065 |
+| Resultado final, ponto de 80%: estadias alertadas, sepse / choque | 85,8% / 88,3% | 82,6% / 87,6% |
+| Ponto de 80%: alarmes por dia sem o evento, sepse / choque | 1,25 / 0,50 | 1,00 / 0,47 |
+| Ponto de 80%: estadias sem o evento com alarme, sepse / choque | 55,8% / 29,5% | 46,4% / 26,9% |
+| Ponto de 80%: alarmes falsos por verdadeiro, sepse / choque | (não medido) | 19,8 / 50,9 |
+| Ponto de 50%: estadias alertadas, sepse / choque | (não havia) | 60,9% / 55,0% |
+| Ponto de 50%: alarmes falsos por verdadeiro, sepse / choque | (não havia) | 8,8 / 19,1 |
+| Ponto de 50%: estadias sem o evento com alarme, sepse / choque | (não havia) | 21,2% / 9,1% |
+
+- **A decisão 28 mudou pouco o choque**, como esperado: 15 estadias deixaram de ter choque, nenhum choque começa antes da sepse, e o modelo de choque ganhou 9 janelas positivas. A conferência nova do notebook 04 passou.
+- **A decisão 30 fez o que devia:** o teste tem os mesmos pacientes, e o da sepse, exatamente as mesmas janelas. Mas a amostra de negativas do treino é nova (o número do sorteio passou a vir do hash), e isso mudou a seleção de blocos dos dois alvos. **A seleção por blocos é instável**: os blocos acrescentados por último ganham cerca de 0,006 de AUPRC na sepse e 0,003 no choque, perto do desvio-padrão entre as partes (0,003 a 0,008). Com outra amostra, outros blocos passam do ganho mínimo.
+- **A ventilação mecânica entrou nos dois modelos** pelo bloco de tratamentos: é o terceiro atributo do choque (5,8% da importância) e o terceiro e quarto da sepse (horas de ventilação e ventilação no momento da predição). É um sinal de gravidade, e também de tratamento: o modelo reconhece o paciente que a equipe já está tratando, como os números de medições (o viés de medição do documento 08, seção 8).
+- **O teste melhorou dentro dos intervalos de confiança.** Na sepse, com as mesmas janelas de teste, a AUPRC do LightGBM foi de 0,094 para 0,103; no choque, de 0,054 para 0,066. Os intervalos das duas execuções se sobrepõem quase inteiros, e a diferença vem de modelos treinados com outra amostra e outros blocos, e não de uma mudança no desenho.
+- **O teste ficou acima da validação cruzada nos dois alvos** (sepse: 0,103 contra 0,084; choque: 0,066 contra 0,041), como em 30/10. Não há sinal de sobreajuste.
+- **As populações confirmam o diagnóstico da seção 9.2:** das 331 estadias positivas do choque, 299 tiveram a sepse até 12h de UTI e só 32 são positivas nos dois modelos.
+- **O notebook 09 repete o empate:** o modelo melhorado (sepse com as limpezas e 15% das negativas, 136 atributos; choque com as limpezas, 124 atributos) não se distingue do ponto de partida no teste (AUPRC de 0,101 contra 0,103 na sepse e 0,065 contra 0,066 no choque, com o zero nos intervalos da diferença).
+- **O ponto de operação é o que muda o custo do alerta.** De 80% para 50%, os alarmes falsos por verdadeiro caem de 19,8 para 8,8 na sepse e de 50,9 para 19,1 no choque, e as estadias sem o evento com alarme, de 46% para 21% e de 27% para 9%; em troca, o alerta pega 61% das sepses e 55% dos choques, contra 83% e 88%. A tabela de compromisso da parte 4 não tem um ponto em que o custo caia de repente: cada nível a menos de sensibilidade corta os alarmes de forma contínua.
+- **A resposta à pergunta de 04/11:** os alarmes falsos eram, de fato, muitos, e continuam muitos no ponto de 80%: cerca de 20 por verdadeiro na sepse e 50 no choque, contando os alarmes um a um (os precoces, de 2 a 3 por verdadeiro, não entram como falsos). O ponto de 50% reduz o custo para 9 e 19, ainda acima do de Moor et al. (1,4) e do TEW3S (4), em populações com mais eventos. Boa parte dos falsos cai em pacientes já investigados: no ponto de 80%, 74% das estadias com suspeita de infecção sem sepse e 53% das estadias com sepse sem choque têm algum alarme, contra 43% e 18% das demais.
+- **Os silêncios mais longos não ajudaram:** o de 12h e o de 24h suprimem o alarme justamente nas 6h antes do evento e não chegam aos 80% das estadias; o silêncio de 6h foi escolhido em todos os casos.
+
 ## Referências citadas
 - Kamran, F., Tjandra, D., Heiler, A. et al. (2024). Evaluation of sepsis prediction models before onset of treatment. *NEJM AI*, 1(3).
+- Kim, G., Lee, S. W., Kim, S. J. et al. (2024). Development of continuous warning system for timely prediction of septic shock. *Frontiers in Physiology*, 15:1389693.
+- Moor, M., Bennett, N., Plečko, D. et al. (2023). Predicting sepsis using deep learning across international sites: a retrospective development and validation study. *eClinicalMedicine*, 62:102124.
