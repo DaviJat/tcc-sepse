@@ -84,6 +84,16 @@ def sensibilidade_especificidade(rotulo, escore, limiar, pesos=None):
     }
 
 
+def matriz_de_confusao(rotulo, escore, limiar, pesos=None):
+    """Matriz de confusão por janela com o limiar dado: linhas são o rótulo real, colunas o alerta."""
+    rotulo = np.asarray(rotulo)
+    pesos = np.ones(len(rotulo)) if pesos is None else np.asarray(pesos)
+    alerta = np.asarray(escore) >= limiar
+    contagem = [[pesos[(rotulo == r) & (alerta == a)].sum() for a in (True, False)] for r in (1, 0)]
+    return pd.DataFrame(contagem, index=pd.Index(["positiva", "negativa"], name="janela"),
+                        columns=pd.Index(["com alerta", "sem alerta"], name="alerta"))
+
+
 def bootstrap_por_paciente(rotulo, escore, paciente, funcao, n=200, semente=0):
     """Intervalo de confiança de 95% por bootstrap, sorteando pacientes com reposição.
 
@@ -292,3 +302,99 @@ def avaliar_por_estadia(predicoes, limiar):
         "sem o evento com algum alerta (%)": 100 * s.groupby("stay_id").alerta.any().mean(),
         "alertas por dia, sem o evento": s.alerta.sum() / (len(s) / 24) if len(s) else np.nan,
     })
+
+
+# O alerta: regras, alarmes um a um e matriz de confusão por estadia (notebook 09)
+
+REGRAS_DO_ALERTA = ["a cada hora", "2 horas seguidas", "média de 3 horas",
+                    "silêncio de 6h", "silêncio de 12h", "silêncio de 24h"]
+
+
+def alarmes(predicoes, limiar, regra):
+    """Os alarmes de cada janela pela regra; as janelas precisam estar em ordem de estadia e hora.
+
+    - a cada hora: o escore da hora passa do limiar;
+    - 2 horas seguidas: o escore da hora e o da hora anterior passam do limiar;
+    - média de 3 horas: a média dos escores das últimas 3 horas passa do limiar;
+    - silêncio de Nh: o escore passa do limiar e o último alarme da estadia foi há N horas ou mais.
+    """
+    escore = predicoes.escore.to_numpy()
+    stays, horas = predicoes.stay_id.to_numpy(), predicoes.hora.to_numpy().astype(np.int64)
+    acima = escore >= limiar
+    mesma = (stays[1:] == stays[:-1]) & (horas[1:] == horas[:-1] + 1)   # a janela anterior é a hora anterior da estadia
+    if regra == "a cada hora":
+        return acima
+    if regra == "2 horas seguidas":
+        return acima & np.r_[False, acima[:-1] & mesma]
+    if regra == "média de 3 horas":
+        um = np.r_[False, mesma]                                   # a janela anterior é da mesma estadia
+        dois = np.r_[False, False, mesma[1:] & mesma[:-1]]         # e a de duas horas antes também
+        soma = escore + np.r_[0, escore[:-1]] * um + np.r_[0, 0, escore[:-2]] * dois
+        return soma / (1 + um + dois) >= limiar
+    if regra.startswith("silêncio de "):
+        n_horas = int(regra.removeprefix("silêncio de ").removesuffix("h"))
+        # Cada janela acima do limiar recebe uma chave crescente (estadia, hora). Depois de um alarme, o próximo é a
+        # primeira janela acima do limiar com chave >= a do alarme + N: da mesma estadia, N horas depois ou mais, ou
+        # de uma estadia seguinte (as chaves de estadias diferentes ficam a 1 milhão de horas umas das outras)
+        candidatos = np.flatnonzero(acima)
+        chave = (pd.factorize(stays)[0].astype(np.int64) * 1_000_000 + horas)[candidatos]
+        saida = np.zeros(len(escore), dtype=bool)
+        j = 0
+        while j < len(candidatos):
+            saida[candidatos[j]] = True
+            j = np.searchsorted(chave, chave[j] + n_horas)
+        return saida
+    raise ValueError(regra)
+
+
+def _por_estadia(predicoes, alarme):
+    """Por estadia: se tem o evento (alguma janela positiva), se teve alarme numa janela positiva e se teve algum alarme."""
+    codigo = pd.factorize(predicoes.stay_id.to_numpy())[0]
+    positiva = predicoes.rotulo.to_numpy() == 1
+    evento = np.bincount(codigo, weights=positiva.astype(float)) > 0
+    pegou = np.bincount(codigo, weights=(alarme & positiva).astype(float)) > 0
+    algum = np.bincount(codigo, weights=np.asarray(alarme, dtype=float)) > 0
+    return codigo, positiva, evento, pegou, algum
+
+
+def tipos_de_alarme(predicoes, alarme):
+    """Cada alarme é verdadeiro (numa janela positiva: o evento começa nas 6h seguintes), precoce (numa janela
+    negativa de uma estadia com o evento, que vem mais de 6h depois) ou falso (numa estadia sem o evento)."""
+    codigo, positiva, evento, _, _ = _por_estadia(predicoes, alarme)
+    com_evento = evento[codigo]
+    return {"verdadeiros": int((alarme & positiva).sum()),
+            "precoces": int((alarme & ~positiva & com_evento).sum()),
+            "falsos": int((alarme & ~com_evento).sum())}
+
+
+def desempenho_alerta(predicoes, alarme):
+    """O alerta por estadia e por alarme; as janelas precisam estar em ordem de estadia e hora.
+
+    Por estadia: a sensibilidade (estadias com o evento com algum alarme nas 6h anteriores a ele), a proporção
+    das estadias sem o evento com algum alarme, o valor preditivo positivo (VPP) por estadia e os alarmes por
+    dia nas estadias sem o evento. Por alarme (`tipos_de_alarme`): os alarmes falsos e os precoces para cada
+    alarme verdadeiro.
+    """
+    codigo, _, evento, pegou, algum = _por_estadia(predicoes, alarme)
+    vp, fp = int((pegou & evento).sum()), int((algum & ~evento).sum())
+    sem_evento = ~evento[codigo]
+    t = tipos_de_alarme(predicoes, alarme)
+    return {
+        "sensibilidade por estadia": vp / evento.sum(),
+        "estadias sem o evento com alarme (%)": 100 * fp / (~evento).sum(),
+        "VPP por estadia (%)": 100 * vp / (vp + fp) if vp + fp else np.nan,
+        "alarmes por dia, sem o evento": alarme[sem_evento].sum() / (sem_evento.sum() / 24),
+        "alarmes falsos por verdadeiro": t["falsos"] / t["verdadeiros"] if t["verdadeiros"] else np.nan,
+        "alarmes precoces por verdadeiro": t["precoces"] / t["verdadeiros"] if t["verdadeiros"] else np.nan,
+    }
+
+
+def matriz_por_estadia(predicoes, alarme):
+    """Matriz de confusão por estadia, com as definições de `desempenho_alerta`: uma estadia com o evento conta
+    como com alarme quando teve alarme nas 6h anteriores a ele; uma sem o evento, quando teve algum alarme."""
+    _, _, evento, pegou, algum = _por_estadia(predicoes, alarme)
+    alertou = np.where(evento, pegou, algum)
+    return pd.DataFrame([[(alertou & evento).sum(), (~alertou & evento).sum()],
+                         [(alertou & ~evento).sum(), (~alertou & ~evento).sum()]],
+                        index=pd.Index(["com o evento", "sem o evento"], name="estadia"),
+                        columns=pd.Index(["com alarme", "sem alarme"], name="alarme"))
