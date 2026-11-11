@@ -320,7 +320,39 @@ Notebooks 03 a 09 executados com as decisões 28 a 30. Na primeira execução do
 - **A resposta à pergunta de 04/11:** os alarmes falsos eram, de fato, muitos, e continuam muitos no ponto de 80%: cerca de 20 por verdadeiro na sepse e 50 no choque, contando os alarmes um a um (os precoces, de 2 a 3 por verdadeiro, não entram como falsos). O ponto de 50% reduz o custo para 9 e 19, ainda acima do de Moor et al. (1,4) e do TEW3S (4), em populações com mais eventos. Boa parte dos falsos cai em pacientes já investigados: no ponto de 80%, 74% das estadias com suspeita de infecção sem sepse e 53% das estadias com sepse sem choque têm algum alarme, contra 43% e 18% das demais.
 - **Os silêncios mais longos não ajudaram:** o de 12h e o de 24h suprimem o alarme justamente nas 6h antes do evento e não chegam aos 80% das estadias; o silêncio de 6h foi escolhido em todos os casos.
 
+## 11. As sensibilidades do alerta (notebook 10, 08/11)
+
+Com os resultados da seção 10, o custo do alerta ficou claro: no ponto de 80%, cerca de 20 alarmes falsos por verdadeiro na sepse e 51 no choque. Duas mudanças no **alerta**, e não no modelo, foram escolhidas para tentar reduzi-lo. São análises de sensibilidade feitas depois do teste: o resultado principal continua o do notebook 09. As duas usam o LightGBM ajustado dos notebooks 06 e 07, que empata com o melhorado no teste, e os pontos de operação e a regra de escolha do limiar do notebook 09, na parte 4.
+
+**1. O horizonte de 12h** (seção 3 do notebook 10). Há de 2 a 3 alarmes precoces para cada verdadeiro: o alarme vem antes das 6h do horizonte, numa estadia que terá o evento. O PhysioNet 2019 premiava as predições de até 12h antes da sepse [Reyna et al. 2020]. Três variantes:
+
+- **6h:** o alerta do notebook 09 (com o modelo de partida);
+- **6h, contado em 12h:** o mesmo modelo, com o alarme verdadeiro até 12h antes do evento, e o limiar escolhido de novo com essa contagem. Separa o efeito da contagem;
+- **12h:** um modelo treinado com o rótulo de 12h (mesma grade, mesma divisão, mesmo sorteio por hash; os rótulos são refeitos por `rotular_janelas`, com o SOFA do atributo `sofa__sofa_total` para o conjunto em risco). Mostra se treinar para 12h ajuda.
+
+A pergunta muda: o alerta de 12h antecipa mais, mas diz menos sobre quando o evento vem. Com 12h, a sepse tem 834.136 janelas e 16.155 positivas, e o choque 3.359.629 e 15.802 (antes do notebook 10, contado num script de conferência; com o horizonte de 6h, o mesmo cálculo reproduz exatamente as janelas do notebook 04).
+
+**2. O portão do alerta de choque** (seção 4). No ponto de 80%, metade das estadias com alarme falso de choque é de pacientes sem sepse. O alerta passa a só disparar depois do primeiro antibiótico IV ou da primeira hemocultura do paciente (desde 24h antes da internação), informação que a equipe tem no momento da predição; a suspeita de infecção do projeto não serve, porque depende do antibiótico nos 3 dias seguintes. O modelo é o mesmo; os limiares são escolhidos de novo na parte 4, com o portão. O custo são os choques que começam antes de qualquer antibiótico ou hemocultura, para os quais o alerta não pode vir a tempo: o notebook mostra esse teto da sensibilidade.
+
+**Resultados (08/11):**
+
+| Teste, ponto de 80% | Sepse 6h | Sepse 6h, contado em 12h | Sepse 12h | Choque 6h | Choque 6h, contado em 12h | Choque 12h |
+|---|---:|---:|---:|---:|---:|---:|
+| Sensibilidade por estadia | 85,1% | 83,5% | 86,0% | 88,8% | 87,0% | 87,3% |
+| Alarmes falsos por verdadeiro | 22,2 | 13,2 | 12,7 | 51,0 | 26,9 | 28,7 |
+| Alarmes por dia, sem o evento | 1,15 | 0,67 | 0,77 | 0,48 | 0,25 | 0,30 |
+| Estadias sem o evento com alarme | 51,6% | 46,7% | 53,5% | 27,4% | 23,4% | 27,0% |
+| AUROC | 0,860 | 0,841 | 0,833 | 0,927 | 0,907 | 0,901 |
+
+No ponto de 50%, os alarmes falsos por verdadeiro vão de 9,3 (6h) para 6,3 e 5,8 na sepse, e de 27,4 para 12,1 e 11,0 no choque.
+
+- **O horizonte de 12h corta quase à metade os alarmes falsos por verdadeiro**, com a mesma sensibilidade, nos dois alvos. A queda vem da contagem (parte dos alarmes precoces vira verdadeira) e do silêncio de 12h, escolhido nas duas variantes de 12h, que corta os alarmes repetidos. **Treinar para 12h quase não muda nada**: o modelo de 12h fica perto do de 6h contado em 12h.
+- **O preço é dizer menos sobre o momento:** a AUROC cai (0,860 para 0,833 na sepse; 0,927 para 0,901 no choque), e a AUPRC, que sobe em valor absoluto, cai em relação ao acaso (de 9,7 para 6,6 vezes na sepse; de 28 para 18 no choque). As estadias sem o evento com alarme quase não mudam: o horizonte de 12h reduz os alarmes repetidos, e não os pacientes alertados.
+- **O portão do alerta de choque não funciona.** Ele abre em 77% das estadias sem choque (o antibiótico IV e a hemocultura são comuns demais na UTI, inclusive a profilaxia cirúrgica), e por isso quase não filtra. No ponto de 80%, o limiar escolhido com o portão cai, e os alarmes falsos por verdadeiro sobem de 51,0 para 55,9; no de 50%, caem de 27,4 para 23,7, com a sensibilidade de 71,9% para 67,1%. O teto da sensibilidade com o portão é de 95,8% (317 das 331 estadias com choque têm o portão aberto nas 6h antes do choque).
+- **Conclusão:** o horizonte de 12h é uma alternativa legítima para o alerta, com metade do custo e uma pergunta diferente ("o evento vem nas próximas 12h?"), e fica como sensibilidade. O portão é descartado. O resultado principal continua o do notebook 09.
+
 ## Referências citadas
 - Kamran, F., Tjandra, D., Heiler, A. et al. (2024). Evaluation of sepsis prediction models before onset of treatment. *NEJM AI*, 1(3).
 - Kim, G., Lee, S. W., Kim, S. J. et al. (2024). Development of continuous warning system for timely prediction of septic shock. *Frontiers in Physiology*, 15:1389693.
 - Moor, M., Bennett, N., Plečko, D. et al. (2023). Predicting sepsis using deep learning across international sites: a retrospective development and validation study. *eClinicalMedicine*, 62:102124.
+- Reyna, M. A., Josef, C. S., Jeter, R. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.

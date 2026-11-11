@@ -146,7 +146,9 @@ Com o limiar do treino, a sensibilidade por janela no teste ficou entre 82% e 86
 | Só o antibiótico iniciado na UTI (regra da mimic-code) | `LIGAR_PELA_INTERNACAO = False` | 19 |
 | Choque sem os rótulos incertos do lactato | `SENSIBILIDADE_LACTATO = True` no notebook 07 | 6 |
 | Choque sem a gasometria e sem os marcadores de acidose | `SENSIBILIDADE_GASOMETRIA = True` no notebook 07: tira `ph`, `excesso_base`, `pao2`, `paco2`, `pao2_fio2`, `bicarbonato` e `anion_gap`. **Resultado (01/11):** LightGBM com AUPRC de 0,036 e AUROC de 0,907 na validação cruzada (0,037 e 0,912 no principal da mesma data); entram os tratamentos (ventilação mecânica) | 14 |
-| Outros horizontes (4h e 12h) | `HORIZONTE_H` nos notebooks 04, 06 e 07 | — |
+| Horizonte de 12h | Notebook 10, seção 3: o modelo de 6h contado com o alarme verdadeiro até 12h antes do evento, e um modelo treinado com o horizonte de 12h (mesmos blocos e hiperparâmetros, mesma divisão). **Resultado (08/11):** no ponto de 80%, os alarmes falsos por verdadeiro caem de 22,2 para 13,2 na sepse e de 51,0 para 26,9 no choque, com a mesma sensibilidade; o modelo treinado para 12h dá quase o mesmo (12,7 e 28,7). A AUROC cai (0,860 para 0,833; 0,927 para 0,901) | 29 |
+| Portão do alerta de choque | Notebook 10, seção 4: o alerta de choque só depois do primeiro antibiótico IV ou da primeira hemocultura, informação disponível no momento da predição. **Resultado (08/11):** não funciona; o portão abre em 77% das estadias sem choque, e os alarmes falsos por verdadeiro vão de 51,0 para 55,9 no ponto de 80% e de 27,4 para 23,7 no de 50% | 29 |
+| Horizonte de 4h | `HORIZONTE_H` nos notebooks 04, 06 e 07 | — |
 | Outros parâmetros do choque | Notebook 03, seção 7: tolerância de 3h e 12h; buscas de 12h antes a 48h depois e de 48h antes a 96h depois | 11 |
 
 ## 7. Os resultados do desenho anterior (um exemplo por estadia, choque entre as sepses)

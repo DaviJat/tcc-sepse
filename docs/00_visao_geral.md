@@ -30,7 +30,9 @@ Cada etapa tem um notebook, que faz as análises e gera os gráficos, e um docum
 | Atributos | [05](../notebooks/05_atributos_das_janelas.ipynb) | [07](07_atributos.md) | O que o modelo sabe do paciente em cada janela? |
 | Modelos | [06](../notebooks/06_modelos_sepse.ipynb) e [07](../notebooks/07_modelos_choque.ipynb) | [08](08_modelagem_e_avaliacao.md) | Os modelos antecipam o evento melhor que os escores clínicos? |
 | Teste e melhorias | [08](../notebooks/08_avaliacao_no_teste.ipynb) e [09](../notebooks/09_melhorias.ipynb) | [09](09_resultados_revisao_e_melhorias.md) | Como os modelos se saem no teste? O que melhora o alerta? |
+| Sensibilidades do alerta | [10](../notebooks/10_sensibilidades_do_alerta.ipynb) | [09](09_resultados_revisao_e_melhorias.md), seção 11 | O alerta melhora com o horizonte de 12h, ou com um portão para o alerta de choque? |
 | Literatura | — | [10](10_comparacao_com_a_literatura.md) | Como os resultados se comparam com os trabalhos de predição de sepse e de choque séptico? |
+| Revisão do código | — | [11](11_guia_de_revisao_do_codigo.md) | O que cada célula dos notebooks faz, e o que conferir nela? |
 
 O código compartilhado fica em `src/`:
 
@@ -60,6 +62,7 @@ O código compartilhado fica em `src/`:
 | 29 e 30/10 | **Execução final** dos notebooks 02 a 09 ([documento 09](09_resultados_revisao_e_melhorias.md), seção 8): a comparação dos parâmetros do choque mantém a decisão 11; no teste, o LightGBM tem AUPRC de 0,094 na sepse e 0,054 no choque (9 e 24 vezes o acaso); com o silêncio de 6h, o alerta pega 86% das sepses e 88% dos choques, com 1,25 e 0,50 alarmes por dia. O desenho fica congelado (até a revisão de 04/11) | 11, 25, 27 |
 | 04/11 | **Revisão das matrizes de confusão do teste** ([documento 09](09_resultados_revisao_e_melhorias.md), seção 9). A matriz do choque tinha mais estadias que a da sepse, e os choques não estavam entre as sepses: as populações dos dois modelos são diferentes (298 dos 332 choques do teste são de pacientes que chegaram a 12h de UTI já com sepse), mas a revisão achou um defeito real, 23% dos choques começando antes da sepse. Os alarmes falsos eram altos e não eram contados um a um. O choque passa a nunca começar antes da sepse, o alerta ganha um segundo ponto de operação (50% das estadias com o evento) e a contagem dos alarmes falsos por verdadeiro, e a divisão dos pacientes fica gravada. Os resultados saem da próxima execução dos notebooks 03 a 09 | 22, 27, 28, 29, 30 |
 | 04 a 08/11 | **Execução dos notebooks 03 a 09** com as decisões 28 a 30 ([documento 09](09_resultados_revisao_e_melhorias.md), seção 10): 5.972 choques (15 a menos), nenhum antes da sepse; o teste tem os mesmos pacientes. Com a nova amostra de negativas, a seleção de blocos muda (sepse com tratamentos e SOFA; choque com tratamentos no lugar da demografia), e no teste o LightGBM tem AUPRC de 0,103 na sepse e 0,066 no choque (0,094 e 0,054 em 30/10), dentro dos intervalos. No resultado final (notebook 09), o modelo melhorado empata com o ponto de partida; no ponto de 80%, o alerta pega 83% das sepses e 88% dos choques com 19,8 e 50,9 alarmes falsos por verdadeiro, e no de 50%, 61% e 55% com 8,8 e 19,1 | 18, 25, 27, 29 |
+| 08/11 | **Sensibilidades do alerta** (notebook 10; [documento 09](09_resultados_revisao_e_melhorias.md), seção 11): o horizonte de 12h, com e sem treinar de novo, e o alerta de choque só depois do primeiro antibiótico IV ou da primeira hemocultura. Com 12h, os alarmes falsos por verdadeiro caem quase à metade (sepse 22,2 → 13,2; choque 51,0 → 26,9, no ponto de 80%), pela contagem e pelo silêncio de 12h, e não pelo modelo; o portão não reduz os alarmes, porque abre em 77% das estadias sem choque. Análises feitas depois do teste; o resultado principal continua o do notebook 09 | — |
 
 A versão anterior à reestruturação (notebooks por estadia, documentos 04 a 06 antigos) está na branch `backup-antes-da-reestruturacao`.
 
@@ -292,5 +295,5 @@ Situações: **adotada**; **revista** (mudou ao longo do projeto; vale a escolha
 
 | Pendência | Decisão | Onde |
 |---|---|---|
-| Sensibilidade opcional: outros horizontes (4h e 12h) | — | Notebooks 04, 06 e 07 |
+| Sensibilidade opcional: o horizonte de 4h | — | Notebooks 04, 06 e 07 |
 | Sensibilidade futura: o choque com o lactato da `chartevents` (440 choques a mais) | 6 | Notebooks 03 a 09; [documento 05](05_definicao_do_choque.md), seção 7 |
