@@ -233,19 +233,23 @@ def criar_tabela_resultado_exames():
     """Cria, uma vez só, a tabela com o horário do resultado de cada amostra de laboratório (decisão 13).
 
     O horário do resultado é o maior `storetime` da amostra (`specimen_id`) na `labevents`, só para
-    as internações com passagem pela UTI. A consulta lê a `labevents` inteira e leva alguns minutos.
+    as internações com passagem pela UTI, e nunca antes da coleta: se algum `storetime` vier antes do
+    `charttime`, vale o `charttime`, para o exame não entrar no modelo antes de ser colhido. A consulta
+    lê a `labevents` inteira e leva alguns minutos. A tabela tem o sufixo `_v2` para não reaproveitar a
+    versão anterior, que não tinha essa regra.
     """
     executar("""
         CREATE SCHEMA IF NOT EXISTS tcc;
-        CREATE TABLE IF NOT EXISTS tcc.resultado_exames AS
-        SELECT specimen_id, MAX(storetime) AS storetime
+        DROP TABLE IF EXISTS tcc.resultado_exames;
+        CREATE TABLE IF NOT EXISTS tcc.resultado_exames_v2 AS
+        SELECT specimen_id, GREATEST(MAX(storetime), MAX(charttime)) AS storetime
         FROM mimiciv_hosp.labevents
         WHERE storetime IS NOT NULL
           AND hadm_id IN (SELECT hadm_id FROM mimiciv_icu.icustays)
         GROUP BY specimen_id;
-        CREATE INDEX IF NOT EXISTS resultado_exames_specimen ON tcc.resultado_exames (specimen_id);
+        CREATE INDEX IF NOT EXISTS resultado_exames_v2_specimen ON tcc.resultado_exames_v2 (specimen_id);
     """)
-    return "tcc.resultado_exames"
+    return "tcc.resultado_exames_v2"
 
 
 def bloco_exames(estadias, grade, janela_h):
@@ -261,7 +265,7 @@ def bloco_exames(estadias, grade, janela_h):
         exames = sql(f"""
             SELECT x.hadm_id, r.storetime, {selecao}
             FROM mimiciv_derived.{tabela} x
-            JOIN tcc.resultado_exames r USING (specimen_id)
+            JOIN tcc.resultado_exames_v2 r USING (specimen_id)
             WHERE x.hadm_id = ANY(:hadms)
         """, hadms=hadms)
         medicoes.append(_com_horas(exames, estadias, "storetime", chave="hadm_id"))

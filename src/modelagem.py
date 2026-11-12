@@ -310,6 +310,18 @@ REGRAS_DO_ALERTA = ["a cada hora", "2 horas seguidas", "média de 3 horas",
                     "silêncio de 6h", "silêncio de 12h", "silêncio de 24h"]
 
 
+def limiares_candidatos(predicoes, n=80):
+    """Os limiares avaliados nas curvas do alerta: `n` quantis dos escores das janelas positivas.
+
+    Uma grade nos quantis de todas as janelas fica grossa justamente onde estão os pontos de operação: as
+    positivas são de 0,2% a 1% das janelas, e os limiares que pegam 50% a 80% das estadias com o evento
+    ficam entre os últimos quantis. Os escores negativos (janelas bloqueadas por um portão) ficam de fora.
+    """
+    escore = predicoes.escore.to_numpy()
+    escore = escore[(predicoes.rotulo.to_numpy() == 1) & (escore >= 0)]
+    return np.unique(np.quantile(escore, np.linspace(0, 0.995, n)))
+
+
 def alarmes(predicoes, limiar, regra):
     """Os alarmes de cada janela pela regra; as janelas precisam estar em ordem de estadia e hora.
 

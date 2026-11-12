@@ -20,7 +20,13 @@ mais o antibiótico e a amostra que caracterizaram a suspeita e o `sofa_onset_ti
 episódio contínuo de SOFA >= 2 que contém o `sofa_time` (o t0 do modelo de sepse, decisão 23).
 Ele só difere do `sofa_time` quando o SOFA >= 2 já vinha de antes da janela da suspeita: aí o
 `sofa_time` cai na borda da janela (48h antes da suspeita) e o `sofa_onset_time` recua até a
-hora em que o SOFA passou a 2. `criar_tabela_suspeita` guarda,
+hora em que o SOFA passou a 2.
+
+O `inicio_sepse` é o t0 dos modelos: o `sofa_onset_time` menos 1h. Cada linha do SOFA horário da
+mimic-code marca o fim da hora (`endtime`) e resume os dados da hora que termina nele; os dados que
+levam o SOFA a 2 chegam em algum momento dessa hora. Com o t0 no fim da hora, a janela com o momento da
+predição dentro dela era positiva e já via parte desses dados; com o t0 no início da hora, essa janela
+fica depois do evento e sai do modelo. `criar_tabela_suspeita` guarda,
 com os mesmos filtros, todas as suspeitas de infecção, inclusive as sem SOFA >= 2 na janela.
 """
 
@@ -180,7 +186,8 @@ CREATE TABLE {tabela} AS
 SELECT s1.subject_id, s1.stay_id, s1.antibiotic_time, s1.culture_time, s1.suspected_infection_time,
        s1.endtime AS sofa_time, s1.sofa_score, s1.respiration, s1.coagulation, s1.liver, s1.cardiovascular,
        s1.cns, s1.renal, TRUE AS sepsis3, s1.antibiotic, s1.specimen, s1.positive_culture,
-       ep.inicio_episodio AS sofa_onset_time
+       ep.inicio_episodio AS sofa_onset_time,
+       ep.inicio_episodio - INTERVAL '1' HOUR AS inicio_sepse
 FROM s1
 JOIN episodio ep ON ep.stay_id = s1.stay_id AND ep.endtime = s1.endtime
 WHERE s1.rn_sus = 1;
