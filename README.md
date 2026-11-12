@@ -127,7 +127,7 @@ Com o banco preparado, abra os notebooks em um destes ambientes:
 
 Abra `notebooks/01_exploracao_das_tabelas.ipynb`, selecione o kernel `tcc-sepse` e execute as células. O notebook lê as credenciais do `.env` e apresenta as tabelas usadas no projeto e como os dados estão dispostos no tempo em cada uma delas.
 
-Os notebooks seguem uma sequência (01 a 07): exploração, definição da sepse, definição do choque séptico, janelas e rótulos, atributos e os modelos de sepse e de choque. Cada um usa o que o anterior gravou no banco ou em `data/03_processed/`. A sequência e a documentação de cada etapa estão em [`docs/00_visao_geral.md`](docs/00_visao_geral.md).
+Os notebooks seguem uma sequência (01 a 10): exploração, definição da sepse, definição do choque séptico, janelas e rótulos, atributos, os modelos de sepse e de choque, a avaliação no teste, as melhorias e as sensibilidades do alerta. Cada um usa o que o anterior gravou no banco ou em `data/03_processed/`. A sequência e a documentação de cada etapa estão em [`docs/00_visao_geral.md`](docs/00_visao_geral.md).
 
 Para encerrar o banco:
 

@@ -247,7 +247,7 @@ A tabela **só contém** as estadias com sepse; as estadias sem sepse são as qu
 
 ### 3.3. Como é construída
 
-A `sepsis3` é o último passo de uma cadeia de conceitos da mimic-code:
+A `sepsis3` é o último passo de uma cadeia de conceitos da mimic-code, o repositório de código da MIMIC mantido pelo MIT-LCP [Johnson et al. 2018]:
 
 ```
 prescriptions ──▶ antibiotic ─┐
@@ -412,7 +412,7 @@ Na estimativa inicial, com a `sepsis3` da mimic-code, sepse + vasopressor + lact
 - **Escores clínicos:** o **SOFA** mede a disfunção de seis órgãos e define a sepse; o **qSOFA** é uma triagem sem exames, e precisa ser calculado; o **SIRS** é a definição antiga e pouco específica (78,5% das estadias sem sepse têm SIRS ≥ 2); o **SAPS-II** mede a gravidade geral pelas primeiras 24h. Para comparar com os modelos, os escores precisam ser avaliados **no momento da predição**.
 - **A `sepsis3`** cruza a suspeita de infecção (antibiótico + cultura) com o SOFA ≥ 2 entre 48h antes e 24h depois da suspeita. São **41.296 estadias (43,7%)**, com mortalidade de 18,1%.
 - **Alvo 1, sepse:** na exploração, o t₀ era o primeiro entre a suspeita e o SOFA ≥ 2, e em **92%** das estadias esse critério aparecia antes da UTI ou nas primeiras 6h (72% com os dois critérios). O t₀ passou a ser o SOFA ≥ 2 (documento 04). **28,6%** das sepses vêm de profilaxia cirúrgica ou de culturas de rastreamento, o que levou à definição de sepse adotada no projeto (decisão 3).
-- **Alvo 2, choque séptico:** não existe pronto. Na estimativa inicial (sepse + vasopressor + lactato > 2), são **~9,7 mil estadias**, com mortalidade de 31,1%. Vasopressores e lactato ficam fora dos atributos do modelo de choque (decisão 6).
+- **Alvo 2, choque séptico:** não existe pronto. Na estimativa inicial (sepse + vasopressor + lactato > 2), são **~9,7 mil estadias**, com mortalidade de 31,1%. Vasopressores e lactato ficam fora dos atributos do modelo de choque (decisões 14 e 16).
 - As decisões tomadas a partir das ponderações S1 a S7 e C1 a C6 estão no quadro do [documento 00](00_visao_geral.md).
 
 ## 6. Consultas úteis
@@ -455,9 +455,9 @@ ORDER BY s.stay_id, soi.positive_culture DESC;
 - Johnson, A. E. W., Kramer, A. A., Clifford, G. D. (2013). A new severity of illness scale using a subset of Acute Physiology And Chronic Health Evaluation data elements shows comparable predictive accuracy. *Critical Care Medicine*, 41(7):1711–1718.
 - Johnson, A. E. W., Stone, D. J., Celi, L. A., Pollard, T. J. (2018). The MIMIC Code Repository: enabling reproducibility in critical care research. *Journal of the American Medical Informatics Association*, 25(1):32–39.
 - Knaus, W. A. et al. (1991). The APACHE III prognostic system: risk prediction of hospital mortality for critically ill hospitalized adults. *Chest*, 100(6):1619–1636.
-- Reyna, M. A., Josef, C. S., Jeter, R. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.
 - Le Gall, J.-R., Lemeshow, S., Saulnier, F. (1993). A new Simplified Acute Physiology Score (SAPS II) based on a European/North American multicenter study. *JAMA*, 270(24):2957–2963.
 - Le Gall, J.-R. et al. (1996). The Logistic Organ Dysfunction system: a new way to assess organ dysfunction in the intensive care unit. *JAMA*, 276(10):802–810.
+- Reyna, M. A., Josef, C. S., Jeter, R. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.
 - Seymour, C. W., Liu, V. X., Iwashyna, T. J. et al. (2016). Assessment of clinical criteria for sepsis: for the Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*, 315(8):762–774.
 - Shankar-Hari, M. et al. (2016). Developing a new definition and assessing new clinical criteria for septic shock: for the Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*, 315(8):775–787.
 - Singer, M. et al. (2016). The third international consensus definitions for sepsis and septic shock (Sepsis-3). *JAMA*, 315(8):801–810.

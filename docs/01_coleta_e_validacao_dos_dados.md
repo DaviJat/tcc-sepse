@@ -73,7 +73,7 @@ As redes neurais podem voltar como **trabalho futuro**, por exemplo uma LSTM ou 
 ## 3. Coleta e seleção da base: MIMIC-IV
 
 ### 3.1. O que é a MIMIC-IV
-A **Medical Information Mart for Intensive Care IV (MIMIC-IV)** é uma base pública de registros eletrônicos de saúde de pacientes internados no **Beth Israel Deaconess Medical Center (BIDMC)**, em Boston, entre **2008 e 2019** [Johnson et al. 2023]. Ela é mantida pelo MIT Laboratory for Computational Physiology e distribuída pela **PhysioNet**. A versão usada neste projeto é a **3.1** [Johnson et al. 2024].
+A **Medical Information Mart for Intensive Care IV (MIMIC-IV)** é uma base pública de registros eletrônicos de saúde de pacientes internados no **Beth Israel Deaconess Medical Center (BIDMC)**, em Boston. A versão usada neste projeto, a **3.1** [Johnson et al. 2024], cobre as internações de **2008 a 2022**; o artigo de apresentação da base [Johnson et al. 2023] descreve as versões anteriores, de 2008 a 2019 (a versão 3.0 acrescentou as estadias de 2020 a 2022). Ela é mantida pelo MIT Laboratory for Computational Physiology e distribuída pela **PhysioNet**.
 
 - **Acesso controlado:** é preciso ter credenciamento na PhysioNet, curso de ética em pesquisa com humanos (CITI) e assinatura do termo de uso (*Data Use Agreement*). Os dados **não podem ser redistribuídos**.
 - **Desidentificação:** os identificadores protegidos foram removidos segundo o HIPAA. Por isso as **datas são deslocadas** para o futuro de forma diferente para cada paciente (anos como 2136 são normais). Os intervalos dentro de um mesmo paciente são preservados.
@@ -99,7 +99,7 @@ A MIMIC-III (2001–2012) é a versão anterior e foi a base de boa parte da lit
 
 | Aspecto | MIMIC-III | MIMIC-IV |
 |---|---|---|
-| **Período** | 2001–2012, anterior ao Sepsis-3 (2016) | 2008–2019, inclui a prática clínica posterior ao Sepsis-3 |
+| **Período** | 2001–2012, anterior ao Sepsis-3 (2016) | 2008–2022 na v3.1, inclui a prática clínica posterior ao Sepsis-3 |
 | **Alinhamento clínico** | Registros de uma época guiada pelos critérios SIRS (Sepsis-1/2) | Alinhada às definições clínicas atuais |
 | **Volume (UTI)** | ~61 mil estadias | 94.458 estadias na v3.1 |
 | **Codificação diagnóstica** | Só CID-9 (~13 mil códigos) | CID-9 e **CID-10** (~68 mil códigos), cobrindo a transição de 2015 nos EUA |
@@ -379,21 +379,24 @@ Pelo termo de uso da PhysioNet, **nenhum dado de paciente pode ir para o reposit
 ## 6. Observações sobre a base para as próximas etapas
 - **Só adultos:** a MIMIC-IV só inclui pacientes com 18 anos ou mais (`anchor_age` mínimo = 18), então o critério de idade da coorte já é atendido pela própria base. Ainda assim, vale aplicar o filtro explicitamente para deixar a metodologia clara.
 - **Várias estadias por paciente:** 94.458 estadias para 65.366 pacientes. Ao dividir treino e teste, separar **por paciente** (`subject_id`) para evitar vazamento de dados.
-- **Prevalência alta de sepse (~44%):** consequência da definição sensível da mimic-code (seção 4.5). Com a definição adotada no projeto, cai para 26,7% ([documento 04](04_definicao_da_sepse.md), seção 2).
+- **Prevalência alta de sepse (~44%):** consequência da definição sensível da mimic-code (seção 4.5). Com a definição adotada no projeto, cai para 27,2% (25.679 sepses, com o antibiótico iniciado antes da UTI ligado pela internação, decisão 19; 26,7% sem a ligação) ([documento 04](04_definicao_da_sepse.md), seções 2 e 3).
 - **Datas deslocadas:** dá para calcular intervalos dentro de um paciente, mas não para comparar datas entre pacientes nem inferir sazonalidade.
 
 ## 7. Próximas etapas
 O pré-processamento continua nos documentos [02](02_exploracao_das_tabelas.md) (exploração das tabelas e vazamentos de dados) e [03](03_variaveis_alvo_e_escores.md) (escores e variáveis alvo). A sequência completa e o quadro de decisões estão no [documento 00](00_visao_geral.md).
 
 ## Referências citadas
-- Johnson, A. E. W., Stone, D. J., Celi, L. A., Pollard, T. J. (2018). The MIMIC Code Repository: enabling reproducibility in critical care research. *Journal of the American Medical Informatics Association*, 25(1):32–39.
-- Johnson, A. E. W. et al. (2023). MIMIC-IV, a freely accessible electronic health record dataset. *Scientific Data*, 10(1):1.
-- Johnson, A. et al. (2024). MIMIC-IV (versão 3.1). PhysioNet.
-- Christodoulou, E., Ma, J., Collins, G. S., Steyerberg, E. W., Verbakel, J. Y., Van Calster, B. (2019). A systematic review shows no performance benefit of machine learning over logistic regression for clinical prediction models. *Journal of Clinical Epidemiology*, 110:12–22.
 - Breiman, L. (2001). Random forests. *Machine Learning*, 45:5–32.
 - Chen, T., Guestrin, C. (2016). XGBoost: a scalable tree boosting system. In *Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, p. 785–794.
+- Christodoulou, E., Ma, J., Collins, G. S., Steyerberg, E. W., Verbakel, J. Y., Van Calster, B. (2019). A systematic review shows no performance benefit of machine learning over logistic regression for clinical prediction models. *Journal of Clinical Epidemiology*, 110:12–22.
 - Grinsztajn, L., Oyallon, E., Varoquaux, G. (2022). Why do tree-based models still outperform deep learning on typical tabular data? *Advances in Neural Information Processing Systems (NeurIPS) 35, Datasets and Benchmarks Track*.
+- Hou, N., Li, M., He, L. et al. (2020). Predicting 30-days mortality for MIMIC-III patients with sepsis-3: a machine learning approach using XGboost. *Journal of Translational Medicine*, 18:462.
+- Johnson, A. E. W., Stone, D. J., Celi, L. A., Pollard, T. J. (2018). The MIMIC Code Repository: enabling reproducibility in critical care research. *Journal of the American Medical Informatics Association*, 25(1):32–39.
+- Johnson, A. E. W. et al. (2023). MIMIC-IV, a freely accessible electronic health record dataset. *Scientific Data*, 10(1):1.
+- Johnson, A., Bulgarelli, L., Pollard, T., Gow, B., Moody, B., Horng, S., Celi, L. A., Mark, R. (2024). MIMIC-IV (version 3.1). *PhysioNet*. doi:10.13026/kpb9-mt58.
 - Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q., Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems (NIPS) 30*, p. 3146–3154.
-- Reyna, M. A. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.
+- Reyna, M. A., Josef, C. S., Jeter, R. et al. (2020). Early prediction of sepsis from clinical data: the PhysioNet/Computing in Cardiology Challenge 2019. *Critical Care Medicine*, 48(2):210–217.
+- Rudd, K. E., Johnson, S. C., Agesa, K. M. et al. (2020). Global, regional, and national sepsis incidence and mortality, 1990–2017: analysis for the Global Burden of Disease Study. *The Lancet*, 395(10219):200–211.
 - Shwartz-Ziv, R., Armon, A. (2022). Tabular data: deep learning is not all you need. *Information Fusion*, 81:84–90.
-- As demais (Singer et al. 2016, Rudd et al. 2020, da Silva et al. 2024, Hou et al. 2020) estão no relatório parcial.
+- Singer, M. et al. (2016). The third international consensus definitions for sepsis and septic shock (Sepsis-3). *JAMA*, 315(8):801–810.
+- da Silva et al. (2024), sobre a mortalidade da sepse no Brasil, está no relatório parcial.

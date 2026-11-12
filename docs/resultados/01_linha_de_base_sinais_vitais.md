@@ -120,7 +120,7 @@ Os sinais vitais foram usados **sem** limites fisiológicos. As janelas do trein
 - Hiperparâmetros padrão, sem ajuste.
 - Valores impossíveis não removidos.
 - Resultados só da validação cruzada no treino; o teste não foi usado.
-- As limitações do cenário (proporção de choques definida pelo desenho, população selecionada pelo futuro, um único hospital) estão no documento 05, seção 6.
+- As limitações do cenário estão no [documento 08](../08_modelagem_e_avaliacao.md), seção 8 (população selecionada pelo futuro, um único hospital), e no [documento 06](../06_janelas_e_rotulos.md), seção 2.1 (proporção de choques definida pelo desenho por estadia).
 
 ## 7. Próximos passos
 
