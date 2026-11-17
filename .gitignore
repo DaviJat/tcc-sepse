@@ -64,3 +64,11 @@ Thumbs.db
 *.tmp
 *.temp
 ~$*
+
+# LaTeX (arquivos auxiliares da compilação da monografia)
+docs/*.aux
+docs/*.bbl
+docs/*.blg
+docs/*.log
+docs/*.out
+docs/*.synctex.gz
