@@ -13,6 +13,11 @@ agregadas por hora da estadia e os resumos saem de somas, mínimos e máximos **
 
 Todas as estadias de uma parte ficam num único vetor por variável, com J faixas vazias entre uma
 estadia e a seguinte, para nenhuma janela misturar estadias.
+
+A grade começa na hora 1, e nas primeiras horas a janela começa antes da entrada na UTI. Nesse trecho entram os
+exames de laboratório da mesma internação (ligados pelo `hadm_id`) e as gasometrias do paciente (ligadas pelo
+`subject_id`); os sinais vitais, a diurese, o SOFA, o peso e os tratamentos vêm de tabelas da UTI e só existem a
+partir da entrada (notebook 07, seção 7.7).
 """
 
 import numpy as np
@@ -22,7 +27,7 @@ from src.db import executar, sql
 
 RESUMOS = ["n", "media", "min", "max", "ultimo", "tendencia"]
 
-# Faixas válidas de cada variável (decisão 15). Fora delas, a medição é descartada (vira ausente),
+# Faixas válidas de cada variável. Fora delas, a medição é descartada (vira ausente),
 # e não cortada no limite. Fontes: máximos e faixas de laboratório do ricu [van de Water et al. 2024];
 # faixas válidas do benchmark de Harutyunyan et al. (2019); os mínimos dos sinais vitais e as faixas
 # marcadas com "projeto" são escolhas do projeto, para separar artefato de paciente grave.
@@ -84,7 +89,8 @@ GASOMETRIA = {"ph": "ph", "baseexcess": "excesso_base", "lactate": "lactato"}
 GASOMETRIA_ARTERIAL = {"po2": "pao2", "pco2": "paco2", "pao2fio2ratio": "pao2_fio2"}
 
 # O número de gasometrias na janela: o lactato vem quase sempre na mesma amostra, então as contagens dizem
-# se (e quantas vezes) o lactato foi medido; ficam fora do modelo de choque, cujo rótulo exige o lactato (decisão 14)
+# se (e quantas vezes) o lactato foi medido; ficam fora do modelo de choque, cujo rótulo exige o lactato. Os valores da
+# gasometria continuam no modelo, e a ausência deles também mostra que não houve gasometria (notebook 09, seção 9.12)
 CONTAGENS_GASOMETRIA = [f"exames__{n}_n" for n in list(GASOMETRIA.values()) + list(GASOMETRIA_ARTERIAL.values())]
 
 # UTI de entrada -> indicador
@@ -98,6 +104,29 @@ UTIS = {
 }
 
 BLOCOS = ["vitais", "exames", "urina", "sofa", "demografia", "tratamentos"]
+
+# Os atributos que entregariam ao modelo o próprio critério do evento (notebook 07, seção 7.2): pelo nome da variável
+# (`PROIBIDOS`, procurado no nome depois do bloco) e por coluna (`EXCLUIDOS`)
+PROIBIDOS = {"sepse": ["antibiot", "cultur"],
+             "choque": ["antibiot", "cultur", "lactato", "vasopressor"]}
+EXCLUIDOS = {"sepse": [],
+             "choque": ["sofa__sofa_cardiovascular", "sofa__sofa_total", "sofa__sofa_total_variacao",
+                        *CONTAGENS_GASOMETRIA]}
+
+
+def atributos_do_alvo(colunas, alvo):
+    """Os atributos de `colunas` que o modelo de `alvo` ("sepse" ou "choque") pode usar, na mesma ordem.
+
+    Na sepse, saem os antibióticos e as culturas, que definem a suspeita de infecção. No choque, saem também o lactato
+    e o vasopressor (os critérios do choque), o SOFA cardiovascular, o SOFA total e a variação dele (que pontuam o
+    vasopressor) e as contagens de gasometria (que dizem se o lactato foi medido). Confere que nenhum sobrou.
+    """
+    def proibido(c):
+        return c in EXCLUIDOS[alvo] or any(p in c.split("__")[1] for p in PROIBIDOS[alvo])
+    permitidos = [c for c in colunas if "__" in c and not proibido(c)]
+    assert not any(any(p in c for p in PROIBIDOS[alvo]) or c in EXCLUIDOS[alvo] for c in permitidos), \
+        "sobrou um atributo proibido"
+    return permitidos
 
 
 def aplicar_limites(medicoes, variaveis):
@@ -217,8 +246,12 @@ def bloco_vitais(estadias, grade_movel):
     colunas = ", ".join(f"{c}::float AS {n}" for c, n in VITAIS.items())
     vitais = sql(f"SELECT stay_id, charttime, {colunas} FROM mimiciv_derived.vitalsign WHERE stay_id = ANY(:ids)",
                  ids=ids)
-    gcs = sql("SELECT stay_id, charttime, gcs::float AS gcs FROM mimiciv_derived.gcs WHERE stay_id = ANY(:ids)",
-              ids=ids)
+    gcs = sql("""SELECT stay_id, charttime, gcs::float AS gcs, gcs_unable FROM mimiciv_derived.gcs
+                 WHERE stay_id = ANY(:ids)""", ids=ids)
+    # Glasgow não avaliável (em geral, o paciente intubado, sem a resposta verbal): a mimic-code registra 15, o valor
+    # normal; aqui ele fica ausente, porque a equipe não conseguiu avaliar
+    nao_avaliavel = gcs.pop("gcs_unable") == 1
+    gcs.loc[nao_avaliavel, "gcs"] = np.nan
     # Pressão diastólica maior ou igual à sistólica na mesma medição: as duas são artefato
     invertida = vitais["pad"] >= vitais["pas"]
     vitais.loc[invertida, ["pas", "pad"]] = np.nan
@@ -226,11 +259,12 @@ def bloco_vitais(estadias, grade_movel):
     variaveis = list(VITAIS.values()) + ["gcs"]
     medicoes, removidos = aplicar_limites(medicoes, variaveis)
     removidos["pas/pad invertidas"] = int(invertida.sum())
+    removidos["gcs não avaliável"] = int(nao_avaliavel.sum())
     return resumir_movel(medicoes, grade_movel, variaveis), removidos
 
 
 def criar_tabela_resultado_exames():
-    """Cria, uma vez só, a tabela com o horário do resultado de cada amostra de laboratório (decisão 13).
+    """Cria, uma vez só, a tabela com o horário do resultado de cada amostra de laboratório.
 
     O horário do resultado é o maior `storetime` da amostra (`specimen_id`) na `labevents`, só para
     as internações com passagem pela UTI, e nunca antes da coleta: se algum `storetime` vier antes do
@@ -253,7 +287,7 @@ def criar_tabela_resultado_exames():
 
 
 def bloco_exames(estadias, grade, janela_h):
-    """Exames de laboratório pelo horário do resultado (decisão 13) e gasometria pela coleta, em `janela_h` horas.
+    """Exames de laboratório pelo horário do resultado e gasometria pela coleta, em `janela_h` horas.
 
     Os exames se ligam à estadia pela internação (`hadm_id`), então entram também os colhidos antes
     da UTI na mesma internação; a gasometria se liga pelo paciente e pelo horário.
@@ -317,8 +351,13 @@ def _peso_no_tpred(estadias, grade):
     return junto.sort_values("ordem").peso.to_numpy()
 
 
-def bloco_urina(estadias, grade_movel, peso):
-    """Diurese somada na janela: total (mL), número de registros, mL/h e mL/kg/h."""
+def bloco_urina(estadias, grade_movel, peso, hora):
+    """Diurese somada na janela: total (mL), número de registros, mL/h e mL/kg/h.
+
+    A diurese só é registrada na UTI. Nas horas 1 a 11, a janela começa antes da entrada, então as taxas (mL/h e
+    mL/kg/h) dividem o total pelas horas da janela que estão dentro da UTI, min(`hora`, janela), e não pela janela
+    inteira: na hora 1, 60 mL são 60 mL/h, e não 5 mL/h.
+    """
     urina = sql("""SELECT stay_id, charttime, urineoutput::float AS volume FROM mimiciv_derived.urine_output
                    WHERE stay_id = ANY(:ids)""", ids=estadias.stay_id.tolist())
     negativos = int((urina.volume < 0).sum())
@@ -328,11 +367,13 @@ def bloco_urina(estadias, grade_movel, peso):
     n = g.soma(np.bincount(pos[ok], minlength=g.total).astype(float))
     total = g.soma(np.bincount(pos[ok], weights=urina.volume.to_numpy()[ok], minlength=g.total))
     ml = np.where(n > 0, total, np.nan)
+    # As horas da janela dentro da UTI: a hora da predição, até o tamanho da janela
+    horas_na_uti = np.minimum(np.asarray(hora, dtype=float), g.janela_h)
     resultado = pd.DataFrame({
         "diurese_ml": ml,
         "diurese_n": n,
-        "diurese_ml_h": ml / g.janela_h,
-        "diurese_ml_kg_h": ml / g.janela_h / peso,
+        "diurese_ml_h": ml / horas_na_uti,
+        "diurese_ml_kg_h": ml / horas_na_uti / peso,
     })
     return resultado.astype("float32"), {"volumes negativos": negativos}
 
@@ -362,11 +403,6 @@ def bloco_sofa(estadias, grade):
     resultado["sofa_total_variacao"] = agora.sofa_total - antes.sofa_total
     resultado["sofa_sem_cardio_variacao"] = resultado.sofa_sem_cardio - (antes.sofa_total - antes.sofa_cardiovascular)
     return resultado.astype("float32"), {}
-
-
-def sofa_total_no_tpred(estadias, grade):
-    """O SOFA total no momento da predição de cada janela da grade: o mesmo valor do atributo `sofa__sofa_total`."""
-    return bloco_sofa(estadias, grade.reset_index(drop=True))[0].sofa_total.to_numpy()
 
 
 def bloco_demografia(estadias, grade, peso):
@@ -455,7 +491,7 @@ def calcular_atributos(estadias, grade, janela_h, janela_exames_h):
     for nome, (atributos, descartes) in {
         "vitais": bloco_vitais(estadias, g),
         "exames": bloco_exames(estadias, grade, janela_exames_h),
-        "urina": bloco_urina(estadias, g, peso),
+        "urina": bloco_urina(estadias, g, peso, grade.hora.to_numpy()),
         "sofa": bloco_sofa(estadias, grade),
         "demografia": bloco_demografia(estadias, grade, peso),
         "tratamentos": bloco_tratamentos(estadias, g),

@@ -1,0 +1,3 @@
+# As saídas dos notebooks mostram dados da MIMIC-IV: o filtro nbstripout as remove do que vai para o git
+# (configuração local: nbstripout --install, com o ambiente tcc-sepse ativo)
+*.ipynb filter=nbstripout

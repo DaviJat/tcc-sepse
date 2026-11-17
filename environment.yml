@@ -10,18 +10,20 @@ dependencies:
   # Manipulação de Dados
   - pandas
   - pyarrow  # leitura e escrita de parquet
-  - polars
   - numpy
   # Machine Learning
   - scikit-learn  # Regressão Logística e Random Forest
-  - scipy  # testes estatísticos (Kolmogorov-Smirnov no pareamento)
+  - scipy  # distribuições da busca aleatória de hiperparâmetros
   - xgboost
   - lightgbm
   # Banco de Dados
   - psycopg2
   - sqlalchemy
-  # Interpretabilidade
+  # Interpretabilidade e gráficos
   - shap
+  - matplotlib
+  # Notebooks sem saídas no git
+  - nbstripout
   # Dependências via pip
   - pip:
       - mlflow

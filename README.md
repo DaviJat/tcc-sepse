@@ -12,10 +12,9 @@ Os modelos de classificação comparados são a Regressão Logística (referênc
 │   ├── 01_raw/          # Dados brutos da MIMIC-IV (não versionados)
 │   ├── 02_interim/      # Dados intermediários (não versionados)
 │   └── 03_processed/    # Dados processados (não versionados)
-├── docs/                # Documentação das etapas do projeto
 ├── mimic-code/          # Dependência externa clonada localmente (não versionada)
-├── notebooks/           # Exploração, extração e experimentos
-├── src/                 # Código-fonte reutilizável
+├── notebooks/           # A sequência do projeto, de 01 a 12
+├── src/                 # Código-fonte usado pelos notebooks
 ├── docker-compose.yml   # Banco PostgreSQL local
 └── environment.yml      # Ambiente Conda do projeto
 ```
@@ -122,12 +121,18 @@ Os dados da MIMIC-IV possuem acesso controlado e não são distribuídos neste r
 
 Com o banco preparado, abra os notebooks em um destes ambientes:
 
-- **JupyterLab:** com o ambiente ativo, execute `jupyter lab` na raiz do projeto;
-- **VS Code:** abra a pasta do projeto e instale as extensões recomendadas (Python e Jupyter), sugeridas automaticamente a partir de `.vscode/extensions.json`.
+- **VS Code:** abra a pasta do projeto e instale as extensões recomendadas (Python e Jupyter), sugeridas automaticamente a partir de `.vscode/extensions.json`. A configuração do projeto faz os notebooks rodarem a partir da raiz;
+- **JupyterLab:** com o ambiente ativo, execute `jupyter lab` na raiz do projeto. O kernel abre na pasta do notebook; antes da primeira célula, rode `%cd ..` para ir à raiz.
 
-Abra `notebooks/01_exploracao_das_tabelas.ipynb`, selecione o kernel `tcc-sepse` e execute as células. O notebook lê as credenciais do `.env` e apresenta as tabelas usadas no projeto e como os dados estão dispostos no tempo em cada uma delas.
+Os notebooks importam o `src/` e leem `data/` e `mlruns/` por caminhos relativos à raiz do projeto: o diretório de trabalho do kernel precisa ser a raiz.
 
-Os notebooks seguem uma sequência (01 a 10): exploração, definição da sepse, definição do choque séptico, janelas e rótulos, atributos, os modelos de sepse e de choque, a avaliação no teste, as melhorias e as sensibilidades do alerta. Cada um usa o que o anterior gravou no banco ou em `data/03_processed/`. A sequência e a documentação de cada etapa estão em [`docs/00_visao_geral.md`](docs/00_visao_geral.md).
+Abra `notebooks/01_exploracao_das_tabelas.ipynb`, selecione o kernel `tcc-sepse` e execute as células. Os notebooks leem as credenciais do `.env`.
+
+Os notebooks seguem uma sequência (01 a 12): a exploração das tabelas, a definição da sepse e a tabela da sepse, a definição do choque séptico e a tabela do choque, as janelas e os rótulos, os atributos, os modelos de sepse e de choque, a avaliação no teste, o alerta e as sensibilidades do alerta. Cada um usa o que o anterior gravou no banco ou em `data/03_processed/`, e o markdown de cada notebook explica as escolhas e relata os resultados.
+
+Dois arquivos não são recriados pela sequência e definem os números relatados: `data/03_processed/divisao_pacientes.parquet`, a divisão dos pacientes entre treino e teste (se faltar, o notebook 06 sorteia outra, e os resultados mudam), e as predições da primeira versão do projeto, que a última seção do notebook 10 lê de `antigo/` só para a comparação. No notebook 07, `RECALCULAR = True` apaga e refaz todos os atributos.
+
+As saídas dos notebooks mostram dados da MIMIC-IV e não podem ir para o repositório: o `.gitattributes` aplica o filtro `nbstripout` (instale-o uma vez com `nbstripout --install`).
 
 Para encerrar o banco:
 
