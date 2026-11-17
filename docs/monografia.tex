@@ -1,0 +1,448 @@
+% Monografia do Trabalho de Conclusão de Curso -- Engenharia de Computação, UEFS
+% Compilação: pdflatex + bibtex (ou Overleaf), com monografia.tex, referencias.bib e a pasta figuras/.
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazilian]{babel}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{cite}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figuras/}}
+\renewcommand{\IEEEkeywordsname}{Palavras-chave}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\pagestyle{plain}
+
+\begin{document}
+
+\title{Predição de Sepse e Choque Séptico utilizando Aprendizado de Máquina na Base de Dados MIMIC-IV}
+
+\author{
+\IEEEauthorblockN{Davi Jatobá Galdino}
+\IEEEauthorblockA{\textit{Universidade Estadual de Feira de Santana}\\
+Feira de Santana, Brasil\\
+% TODO: e-mail do autor
+}
+\and
+\IEEEauthorblockN{Tiago Amador Coelho}
+\IEEEauthorblockA{\textit{Universidade Estadual de Feira de Santana}\\
+Feira de Santana, Brasil\\
+tiago@uefs.br}
+}
+
+\maketitle
+
+\begin{abstract}
+A sepse é a principal causa de morte por infecção, e o seu reconhecimento precoce é determinante para a sobrevivência do paciente. Este trabalho desenvolve e avalia modelos de aprendizado de máquina que, a cada hora de internação em Unidade de Terapia Intensiva (UTI), estimam o risco de a sepse ou o choque séptico começarem nas seis horas seguintes. Os dados vêm da MIMIC-IV v3.1, manipulada em um banco PostgreSQL com o apoio das consultas do repositório \textit{mimic-code}, e os dois eventos são definidos pelos critérios do consenso Sepsis-3. A suspeita de infecção é restrita a antibiótico intravenoso mantido e hemocultura, o que retira a profilaxia cirúrgica e as culturas de rastreamento, e o início da sepse é marcado na disfunção orgânica, e não na ação da equipe. Regressão Logística, Random Forest, XGBoost e LightGBM são comparados com validação cruzada por paciente, e os modelos escolhidos são medidos uma única vez em um conjunto de teste separado. No teste, com a predição a partir da primeira hora de UTI, o modelo de sepse alcança AUROC de 0,894 e AUPRC de 0,257 (8,8 vezes o acaso), e o de choque séptico, AUROC de 0,942 e AUPRC de 0,140 (29,5 vezes o acaso), muito acima do SOFA e do qSOFA. Transformados em alerta por estadia, os modelos avisam a tempo 34\% de todas as sepses e 71\% de todos os choques do teste, com 0,79 e 0,34 alarme por dia nos pacientes sem o evento. Os resultados mostram que a definição do evento e o desenho da predição pesam tanto quanto o algoritmo, e que o custo em alarmes falsos precisa ser relatado junto com a capacidade de discriminação.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Sepse, Choque Séptico, Aprendizado de Máquina, MIMIC-IV, Unidade de Terapia Intensiva, Sepsis-3.
+\end{IEEEkeywords}
+
+\section{Introdução}
+
+A sepse é definida como uma disfunção orgânica potencialmente fatal causada por uma resposta desregulada do hospedeiro à infecção \cite{singer2016}. Estima-se que, em 2017, tenham ocorrido 48,9 milhões de casos e 11 milhões de mortes relacionadas à sepse no mundo, o que corresponde a cerca de um quinto de todos os óbitos daquele ano \cite{rudd2020}. No Brasil, o quadro é mais grave: o estudo SPREAD estimou em 55,7\% a mortalidade dos pacientes com sepse nas UTIs do país \cite{machado2017}, e as internações por sepse representam um custo elevado para o sistema de saúde \cite{santos2022}.
+
+O agravamento da sepse pode levar ao choque séptico, um subconjunto da sepse em que as alterações circulatórias, celulares e metabólicas são profundas o bastante para aumentar substancialmente a mortalidade, que passa de 40\% no hospital \cite{singer2016,shankarhari2016}. Nos dois casos, o tempo até o reconhecimento e o início do tratamento é um dos principais determinantes do desfecho \cite{evans2021}.
+
+Em 2016, o consenso Sepsis-3 substituiu os critérios de Síndrome da Resposta Inflamatória Sistêmica (SIRS) pela evidência de disfunção orgânica, medida por um aumento de 2 pontos ou mais no escore \textit{Sequential Organ Failure Assessment} (SOFA) na presença de infecção \cite{singer2016}. Para a predição com aprendizado de máquina, a mudança tem uma consequência prática: a sepse deixa de ser um código de diagnóstico registrado na alta e passa a ser um evento que precisa ser reconstruído, hora a hora, a partir dos dados do prontuário, com um horário de início.
+
+A literatura de predição de sepse com aprendizado de máquina é extensa, mas heterogênea. Uma revisão sistemática encontrou áreas sob a curva ROC muito diferentes entre os estudos, com definições, populações e desenhos distintos e quase nenhuma avaliação prospectiva \cite{fleuren2020}. Quando um modelo comercial amplamente usado foi validado por pesquisadores independentes, o desempenho ficou bem abaixo do divulgado \cite{wong2021}, e caiu ainda mais quando só foram contadas as predições feitas antes de a equipe começar a tratar o paciente \cite{kamran2024}. Esses resultados indicam que a forma de definir o evento e de avaliar o modelo importa tanto quanto o algoritmo.
+
+Este trabalho desenvolve e avalia modelos de aprendizado de máquina para a predição precoce de sepse e de choque séptico em pacientes de UTI, com dados da base \textit{Medical Information Mart for Intensive Care IV} (MIMIC-IV), versão 3.1 \cite{johnson2024mimiciv,johnson2023mimiciv}, e com os dois eventos definidos pelos critérios do Sepsis-3. A MIMIC-IV reúne internações de 2008 a 2022 e, ao contrário da MIMIC-III (2001 a 2012), inclui os anos posteriores ao consenso.
+
+Na Universidade Estadual de Feira de Santana, Jesus e Coelho \cite{jesus_tcc} já investigaram a predição de sepse com aprendizado de máquina, usando a MIMIC-III, o diagnóstico registrado por código CID-9 e os sinais vitais das primeiras 24 horas de internação. O presente trabalho dá continuidade a essa linha e avança em quatro pontos: (i) a definição do evento, que passa do código de diagnóstico para os critérios clínicos do Sepsis-3, com horário de início; (ii) a base de dados, que passa para a MIMIC-IV; (iii) a pergunta respondida pelo modelo, que deixa de ser uma classificação por internação e passa a ser um alerta reavaliado a cada hora, com horizonte definido; e (iv) a inclusão do choque séptico como segundo alvo.
+
+As principais contribuições do trabalho são:
+\begin{itemize}
+\item uma análise da definição de sepse disponível no repositório \textit{mimic-code}, que mostra quanto dela vem de profilaxia cirúrgica e de culturas de rastreamento, e uma definição mais restrita da suspeita de infecção;
+\item um critério para o início da sepse baseado na disfunção orgânica do paciente, e não no momento em que a equipe suspeita da infecção;
+\item uma definição operacional de choque séptico pelo Sepsis-3, que não existe pronta na base, validada pela mortalidade do grupo que ela separa;
+\item um desenho de predição horária em todas as estadias de UTI, em que nenhum atributo entrega ao modelo o próprio critério do evento e cada dado entra no horário em que passou a existir para a equipe;
+\item uma avaliação em conjunto de teste separado por paciente, com intervalos de confiança, comparação com o SOFA e o qSOFA e a medida do alerta por estadia, em alarmes por dia e alarmes falsos por verdadeiro;
+\item uma comparação com a literatura que explicita as diferenças de definição, de população e de unidade de medida.
+\end{itemize}
+
+O restante do artigo está organizado da seguinte forma. A Seção~\ref{sec:fundamentacao} apresenta os conceitos necessários, e a Seção~\ref{sec:relacionados}, os trabalhos relacionados. A Seção~\ref{sec:metodologia} descreve a metodologia, das definições dos eventos à avaliação do alerta. A Seção~\ref{sec:resultados} traz os resultados, a Seção~\ref{sec:discussao} os compara com a literatura e discute as limitações, e a Seção~\ref{sec:conclusao} conclui o trabalho.
+
+\section{Fundamentação Teórica}
+\label{sec:fundamentacao}
+
+\subsection{Sepse e choque séptico no consenso Sepsis-3}
+
+Pelo Terceiro Consenso Internacional, a sepse é identificada, na prática, pela combinação de dois critérios \cite{singer2016,seymour2016}. O primeiro é a suspeita de infecção, caracterizada pela coleta de uma cultura e pelo início de um antibiótico próximos no tempo: o antibiótico até 72 horas depois da cultura, ou a cultura até 24 horas depois do antibiótico. O segundo é a disfunção orgânica, dada por um aumento agudo de 2 pontos ou mais no escore SOFA em relação ao valor basal, procurado entre 48 horas antes e 24 horas depois da suspeita. Na ausência de disfunção prévia conhecida, o SOFA basal pode ser considerado zero.
+
+O SOFA avalia seis sistemas (respiratório, coagulação, hepático, cardiovascular, neurológico e renal), cada um com uma pontuação de 0 a 4, calculada a partir de exames, sinais vitais e tratamentos em uso \cite{vincent1996}. O mesmo consenso propôs o qSOFA, um escore de triagem à beira do leito que soma um ponto para a frequência respiratória de 22 incursões por minuto ou mais, a pressão arterial sistólica de 100~mmHg ou menos e a alteração do nível de consciência \cite{seymour2016}.
+
+O choque séptico é identificado, entre os pacientes com sepse, pela necessidade de vasopressor para manter a pressão arterial média em 65~mmHg ou mais e por um lactato sérico acima de 2~mmol/L, apesar de reposição volêmica adequada \cite{shankarhari2016}.
+
+O consenso define o que é sepse, mas não define quando ela começa. Os trabalhos de predição precisam marcar um horário de início, e há pelo menos três convenções em uso: a hora da disfunção orgânica, a hora da suspeita de infecção ou a primeira das duas. A escolha altera de forma relevante o desempenho medido dos modelos \cite{cohen2024}.
+
+\subsection{A base MIMIC-IV e o repositório mimic-code}
+
+A MIMIC-IV é uma base pública de prontuários eletrônicos desidentificados do \textit{Beth Israel Deaconess Medical Center}, em Boston, distribuída pela plataforma PhysioNet \cite{johnson2023mimiciv,goldberger2000}. O acesso exige treinamento em ética em pesquisa e a assinatura de um termo de uso. A versão 3.1 contém 364.627 pacientes e 546.028 internações; 65.366 pacientes passaram pela UTI, em 94.458 estadias. Os dados se ligam por três identificadores, do mais geral para o mais específico: o paciente, a internação hospitalar e a estadia na UTI. O módulo \textit{hosp} guarda os dados de toda a internação, como exames de laboratório, prescrições e culturas, e o módulo \textit{icu}, os registros da UTI, como sinais vitais, infusões e diurese.
+
+O repositório \textit{mimic-code} reúne consultas SQL mantidas pela comunidade que derivam conceitos clínicos a partir das tabelas originais \cite{johnson2018mimiccode}: sinais vitais organizados, gasometria, doses de vasopressores, períodos de ventilação, o SOFA calculado hora a hora, a suspeita de infecção e a sepse pelo Sepsis-3. Essas consultas condensam decisões clínicas, como quais itens do prontuário correspondem a cada medida e como converter unidades e doses, e são amplamente usadas nos trabalhos com a base.
+
+\subsection{Algoritmos de classificação}
+
+A Regressão Logística modela o logaritmo da chance do evento como uma combinação linear dos atributos e é a referência clássica em modelos de predição clínica \cite{christodoulou2019}. O Random Forest combina, por votação, árvores de decisão treinadas em amostras diferentes dos dados e com subconjuntos sorteados de atributos \cite{breiman2001}. O XGBoost \cite{chen2016} e o LightGBM \cite{ke2017} são implementações de \textit{gradient boosting}: as árvores são treinadas em sequência, cada uma para corrigir os erros das anteriores. Os dois lidam de forma nativa com valores ausentes, o que é relevante em dados de UTI, em que boa parte das variáveis só é medida de tempos em tempos. Em dados tabulares, modelos baseados em árvores costumam igualar ou superar as redes neurais, com menor custo de ajuste \cite{grinsztajn2022}.
+
+\subsection{Métricas de avaliação}
+
+A sensibilidade é a proporção dos positivos que o modelo identifica; a especificidade, a proporção dos negativos que ele não marca; e a precisão, ou valor preditivo positivo (VPP), a proporção das predições positivas que estão corretas. A área sob a curva ROC (AUROC) mede a probabilidade de o modelo dar um escore maior a um exemplo positivo do que a um negativo, e não depende da proporção de positivos. Quando os positivos são raros, porém, uma AUROC alta pode conviver com uma precisão muito baixa. Nesses casos, a área sob a curva de precisão por sensibilidade (AUPRC) é mais informativa \cite{saito2015}. Como a AUPRC de um classificador aleatório é a própria proporção de positivos, ela é relatada neste trabalho também como um múltiplo desse valor, chamado aqui de acaso.
+
+\subsection{Explicação dos modelos}
+
+Os valores SHAP (\textit{SHapley Additive exPlanations}) atribuem a cada atributo a sua contribuição para o escore de cada exemplo, com base nos valores de Shapley da teoria dos jogos \cite{lundberg2017}. Para modelos de árvore, há um algoritmo exato e eficiente \cite{lundberg2020}. A média do valor absoluto resume a importância de cada atributo, e o sinal indica se ele aumenta ou diminui o escore.
+
+\section{Trabalhos Relacionados}
+\label{sec:relacionados}
+
+\textbf{Predição de sepse.} Nemati et al. \cite{nemati2018} propuseram um modelo interpretável que prevê a sepse de 4 a 12 horas antes do início em pacientes de UTI, com o evento definido pelo Sepsis-3. O desafio PhysioNet/Computing in Cardiology de 2019 \cite{reyna2020} reuniu mais de cem equipes em torno da predição horária da sepse, com dados de três sistemas hospitalares e uma métrica de utilidade que recompensa o alerta dado até algumas horas antes do início; os algoritmos generalizaram mal para o hospital cujos dados não estavam no treino. Moor et al. \cite{moor2023} treinaram uma rede neural com quatro bases de UTI de três países e mediram a perda de desempenho na validação externa, relatando também o custo do alerta em alarmes falsos por alarme verdadeiro. Cohen et al. \cite{cohen2024} mostraram, na MIMIC-III, que pequenas variações na forma de marcar o início da sepse mudam o desempenho medido tanto quanto a troca do modelo.
+
+\textbf{Modelos em uso.} Wong et al. \cite{wong2021} validaram de forma independente um modelo proprietário de sepse usado em centenas de hospitais e encontraram discriminação fraca e um grande volume de alertas. Kamran et al. \cite{kamran2024} mostraram que o desempenho desse modelo cai quando são contadas apenas as predições anteriores aos critérios de sepse ou ao primeiro sinal de tratamento: parte do que o modelo ``prevê'' é o que a equipe já está fazendo. Em sentido oposto, Adams et al. \cite{adams2022} e Boussina et al. \cite{boussina2024} associaram a implantação de sistemas de alerta a uma redução da mortalidade, em estudos observacionais.
+
+\textbf{Predição de choque séptico.} O TREWScore \cite{henry2015} e o LiSep LSTM \cite{fagerstrom2019} preveem o choque séptico definido por critérios anteriores ao Sepsis-3 (hipotensão apesar de reposição volêmica), nas bases MIMIC-II e MIMIC-III. Liu et al. \cite{liu2019} identificaram, entre pacientes com sepse da MIMIC-III, um estado de ``pré-choque'' que antecede o choque pelo Sepsis-3. Kim et al. \cite{kim2024} desenvolveram, na MIMIC-IV, um sistema de alerta horário de choque séptico entre pacientes com suspeita de infecção e sepse, avaliado pela pontualidade dos alarmes.
+
+\textbf{Trabalhos brasileiros.} Pessoa et al. \cite{pessoa2022} previram o choque séptico ou hipovolêmico na admissão de uma UTI do Nordeste, com o choque definido pelo uso de vasopressor. Na UEFS, Jesus e Coelho \cite{jesus_tcc} compararam Random Forest, XGBoost e LightGBM na predição de sepse com a MIMIC-III, com o rótulo dado pelo código de diagnóstico e os sinais vitais das primeiras 24 horas resumidos pela média e pelo desvio-padrão, e estudaram o efeito de técnicas de balanceamento de classes sobre os classificadores.
+
+\textbf{Posicionamento deste trabalho.} Em relação aos trabalhos anteriores, este trabalho: usa a versão mais recente da MIMIC-IV; define os dois eventos pelo Sepsis-3, com uma suspeita de infecção mais restrita que a do \textit{mimic-code}; marca o início da sepse na disfunção orgânica; prevê o choque séptico entre todas as estadias de UTI, e não só entre os pacientes com sepse já reconhecida; e não usa como atributos os dados que definem o próprio evento. A Seção~\ref{sec:discussao} compara os resultados com os desses trabalhos, com as ressalvas que as diferenças de desenho exigem.
+
+\section{Metodologia}
+\label{sec:metodologia}
+
+\subsection{Visão geral e ambiente}
+
+O trabalho segue seis etapas: (i) a definição da sepse e do seu início; (ii) a definição do choque séptico; (iii) a montagem das janelas de predição e dos rótulos; (iv) o cálculo dos atributos; (v) o treinamento, a seleção e a avaliação dos modelos; e (vi) a transformação do escore em um alerta por estadia. Cada etapa corresponde a um ou mais \textit{notebooks}, e as funções compartilhadas ficam em módulos Python.
+
+A MIMIC-IV foi carregada em um banco de dados PostgreSQL local, executado em contêiner, e as tabelas derivadas do \textit{mimic-code} foram geradas nesse banco. Duas razões motivaram a escolha. A primeira é o volume: a tabela de registros da UTI tem centenas de milhões de linhas, e as junções e agregações são feitas pelo banco, com índices, sem que os dados precisem caber na memória. A segunda é a qualidade dos conceitos clínicos: as consultas do \textit{mimic-code} trazem, revisadas pela comunidade de pesquisa em terapia intensiva, decisões que exigem conhecimento médico, como a correspondência entre itens do prontuário e medidas, a conversão de doses de vasopressores e o cálculo do SOFA. Partir delas reduz o risco de erros de interpretação clínica em um trabalho de Engenharia de Computação e torna as definições conferíveis por terceiros. As definições próprias do trabalho foram escritas como consultas SQL que seguem, passo a passo, a lógica das consultas do repositório, alterando apenas o que é discutido nas próximas seções.
+
+A modelagem foi feita em Python, com as bibliotecas pandas, scikit-learn \cite{pedregosa2011}, XGBoost \cite{chen2016}, LightGBM \cite{ke2017} e SHAP \cite{lundberg2017}, e os experimentos foram registrados com o MLflow \cite{zaharia2018}, que guarda os hiperparâmetros, os atributos e as métricas de cada modelo ajustado.
+
+Todo o trabalho foi executado em um computador pessoal, com processador Intel Core 5 120U (12 \textit{threads}) e 16~GB de memória, sem uso de GPU. Essa restrição orientou várias decisões descritas adiante: o cálculo dos atributos em lotes de estadias, a amostragem das janelas negativas no treino, o número de combinações na busca de hiperparâmetros e a opção por modelos baseados em árvores em vez de redes neurais.
+
+Pelos termos de uso da PhysioNet, os dados dos pacientes não podem ser compartilhados. O código do trabalho é versionado sem as saídas dos \textit{notebooks}, e este artigo traz apenas resultados agregados.
+
+\subsection{Coorte}
+
+A unidade de análise é a estadia na UTI. Entram todas as 94.458 estadias de adultos da MIMIC-IV v3.1, de 65.366 pacientes, sem exclusão por tempo de permanência: um alerta em uso real acompanharia todos os pacientes desde a entrada, e excluir as estadias curtas retiraria justamente parte dos casos mais graves. A duração mediana da estadia é de 47,2 horas.
+
+\subsection{Definição da sepse}
+
+O ponto de partida é a tabela de sepse do \textit{mimic-code}, que implementa o Sepsis-3 em três etapas (Fig.~\ref{fig:janelas}): a suspeita de infecção, pelo pareamento de cada antibiótico com uma cultura; o SOFA calculado a cada hora da estadia, com o pior valor das últimas 24 horas em cada componente; e a sepse, quando o SOFA chega a 2 ou mais entre 48 horas antes e 24 horas depois da suspeita, com o SOFA basal assumido como zero.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{janelas_sepsis3.png}
+\caption{As duas janelas da definição de sepse do \textit{mimic-code}: a cultura em torno do antibiótico e o SOFA $\geq$ 2 em torno da suspeita de infecção.}
+\label{fig:janelas}
+\end{figure}
+
+Por essa definição, 41.296 das 94.458 estadias (43,7\%) têm sepse. A análise da suspeita de infecção mostrou por quê. No \textit{mimic-code}, a suspeita é qualquer antibiótico com qualquer cultura. Na primeira suspeita de cada estadia, a hemocultura é menos da metade das culturas (46,8\%), e 22,3\% são amostras de rastreamento de \textit{Staphylococcus aureus}, colhidas por rotina na admissão para identificar portadores \cite{huskins2011}. O antibiótico mais frequente é a cefazolina (17,9\%), o antibiótico de escolha na profilaxia da maioria das cirurgias, que não deve passar de 24 horas \cite{bratzler2013}. Um paciente recém-operado que recebe a profilaxia, colhe a amostra de rastreamento e está ventilado e com vasopressor cumpre os critérios sem ter infecção. Em 28,5\% das sepses do \textit{mimic-code}, a suspeita veio da cefazolina ou de uma cultura de rastreamento; na UTI cardiovascular, que recebe o pós-operatório de cirurgia cardíaca, a proporção é de 73,5\%.
+
+Para retirar esses casos sem depender de uma lista de nomes, este trabalho adota, na suspeita de infecção, as duas restrições usadas na definição do desafio PhysioNet/CinC 2019 \cite{reyna2020}: só o antibiótico intravenoso conta, e só a hemocultura conta. A exigência de duração do antibiótico é adaptada à forma como as prescrições são registradas: em vez de 72 horas consecutivas, exige-se algum antibiótico intravenoso ativo em cada um dos três dias a partir do início, ou até o óbito. Um mesmo tratamento costuma ser dividido em várias prescrições, e o paciente que morre nas primeiras 72 horas não chega a completá-lo. A contagem por dias com antibiótico, com a exceção do óbito, segue a lógica do critério de vigilância de sepse dos Centros de Controle e Prevenção de Doenças dos Estados Unidos, que presume uma infecção grave a partir de dias consecutivos de antimicrobiano \cite{rhee2017}.
+
+Uma quarta mudança corrige uma regra específica do \textit{mimic-code} para a MIMIC-IV, em que o antibiótico só caracteriza a suspeita se a prescrição começou durante a estadia na UTI. O paciente que recebe o antibiótico no pronto-socorro e sobe para a UTI com a mesma prescrição fica sem suspeita. Em 3.209 estadias (3,4\%), o único antibiótico é o iniciado antes da entrada e ainda ativo nela. Neste trabalho, esse antibiótico é ligado à estadia de UTI seguinte da mesma internação. A Tabela~\ref{tab:definicao} resume as diferenças; os demais elementos (o pareamento da cultura com o antibiótico, a janela do SOFA e o SOFA basal zero) são mantidos, para que a única diferença entre as duas definições seja a suspeita de infecção.
+
+\begin{table}[t]
+\caption{Suspeita de infecção no \textit{mimic-code} e neste trabalho}
+\label{tab:definicao}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}p{1.55cm}LL@{}}
+\toprule
+ & \textit{mimic-code} & Este trabalho \\
+\midrule
+Antibiótico & Qualquer via, menos tópica, ocular e otológica & Só intravenoso \\
+Cultura & Qualquer amostra & Só hemocultura \\
+Duração & Não exigida & Antibiótico intravenoso ativo em cada um dos 3 dias a partir do início, ou até o óbito \\
+Início do antibiótico & Só durante a estadia na UTI & Também antes dela, ligado à estadia seguinte da mesma internação \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Início da sepse}
+
+A suspeita de infecção é um ato da equipe: pedir uma cultura, prescrever um antibiótico. Se o início da sepse fosse marcado na suspeita, ou no primeiro entre a suspeita e a disfunção, o modelo aprenderia a prever quando a equipe vai desconfiar da infecção, e não quando o paciente piora \cite{kamran2024,beaulieu2021}. Nos dados deste trabalho, a suspeita vem antes do SOFA $\geq$ 2 em 69,3\% das sepses. Por isso, o início é marcado na disfunção orgânica, a convenção também usada por Nemati et al. \cite{nemati2018}: a suspeita decide \emph{se} há sepse, e o SOFA decide \emph{quando} ela começa.
+
+A hora do SOFA registrada pelo \textit{mimic-code} é a primeira hora com SOFA $\geq$ 2 dentro da janela da suspeita. Quando o paciente já estava com SOFA $\geq$ 2 antes de a janela começar, essa hora cai exatamente na borda da janela, 48 horas antes da suspeita, em um momento em que nada muda no paciente: quem marca a hora é uma suspeita que ainda vai acontecer. Neste trabalho, o início é levado para o começo do episódio contínuo de SOFA $\geq$ 2 que contém essa hora. Isso acontece em 2.322 sepses (9,0\%), com recuo mediano de 37 horas. Além disso, como cada linha do SOFA horário resume os dados da hora que termina, o início fica no começo dessa hora, e não no fim, para que nenhuma predição anterior ao início veja os dados que levaram o SOFA a 2.
+
+\subsection{Definição do choque séptico}
+
+O \textit{mimic-code} não tem uma tabela de choque séptico. Ele foi derivado da sepse deste trabalho, dos períodos de vasopressor (com as doses convertidas em equivalente de noradrenalina) e do lactato da gasometria, com as folgas que os dados exigem:
+\begin{itemize}
+\item o lactato acima de 2~mmol/L e um período de vasopressor a até 6 horas um do outro, já que o lactato é medido de tempos em tempos e os dois raramente coincidem no mesmo minuto;
+\item dentro de um período de busca ligado ao episódio de sepse, de 24 horas antes a 72 horas depois dele, para que um lactato alto com vasopressor de outra causa, dias antes ou depois, não conte como choque séptico;
+\item nunca antes do início da sepse, de modo que o choque seja sempre um agravamento de uma sepse em curso.
+\end{itemize}
+O início do choque é o mais tardio entre os critérios. A pressão arterial que motivou o vasopressor e a adequação da reposição volêmica não são verificadas: não há um volume universal de reposição adequada \cite{evans2021}, e a base só registra os fluidos administrados dentro da UTI.
+
+\subsection{Janelas e rótulos}
+
+A cada hora inteira desde a entrada na UTI, o modelo responde à pergunta: com os dados das horas anteriores, o evento vai começar nas próximas 6 horas? É como um alerta funcionaria na prática, reavaliando cada paciente a cada hora. O horizonte de 6 horas é o mesmo em que a métrica do desafio PhysioNet/CinC 2019 dá a recompensa máxima \cite{reyna2020} e um dos avaliados por Cohen et al. \cite{cohen2024}. Uma janela é positiva quando o evento começa nas 6 horas seguintes, negativa quando não começa e as 6 horas foram observadas, e é descartada depois do início do evento.
+
+Duas regras são próprias de cada alvo. Na sepse, só entram as horas em que o SOFA ainda está abaixo de 2 (o conjunto em risco): como o início da sepse é a passagem do SOFA por 2, uma hora com SOFA $\geq$ 2 é de um paciente já em disfunção, e contá-la como negativa ensinaria ao modelo que um SOFA alto indica ausência de sepse. No choque, todas as estadias entram, e não só as que têm sepse, porque o alerta acompanharia todos os pacientes antes de se saber quem tem sepse; nas sepses sem choque, as janelas só são negativas até o fim do período em que o choque foi procurado.
+
+A maior parte das sepses começa antes da entrada na UTI ou nas primeiras horas, e um evento só pode ser previsto se começar depois da primeira predição. Para medir esse compromisso entre alcance e quantidade de dados disponíveis, três desenhos são comparados, com a primeira predição em 1, 6 e 12 horas de UTI. Os rótulos de uma hora são os mesmos nos três; muda a partir de que hora as janelas entram.
+
+Os pacientes foram divididos em cinco partes, estratificadas pela presença dos dois eventos, de modo que todas as estadias e janelas de um paciente ficam na mesma parte. Uma parte é o conjunto de teste, e as outras quatro são usadas no treino e na validação cruzada. A separação por paciente é necessária porque janelas vizinhas compartilham 11 de 12 horas de dados, e estadias de um mesmo paciente compartilham condições crônicas.
+
+\subsection{Atributos}
+
+Cada janela é descrita por 219 atributos, em seis blocos (Tabela~\ref{tab:atributos}). Cada variável medida é resumida, nas 12 horas anteriores à predição (24 horas para os exames, colhidos uma ou duas vezes por dia), por seis valores: o número de medições, a média, o mínimo, o máximo, o último valor e a tendência, dada pela inclinação da reta ajustada às medições.
+
+\begin{table}[t]
+\caption{Blocos de atributos}
+\label{tab:atributos}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}p{1.5cm}Lr@{}}
+\toprule
+Bloco & Conteúdo & Atributos \\
+\midrule
+Sinais vitais & Frequência cardíaca, pressões sistólica, diastólica e média, frequência respiratória, temperatura, saturação de oxigênio e escala de Glasgow & 48 \\
+Exames & 17 exames de bioquímica, hemograma, coagulação e enzimas, e 6 medidas da gasometria & 138 \\
+Diurese & Volume total, número de registros e taxas por hora e por quilo & 4 \\
+SOFA & Os seis componentes, o total e as variações em 12 horas & 10 \\
+Demografia & Idade, sexo, peso, UTI de entrada, horas no hospital antes da UTI e horas na UTI & 13 \\
+Tratamentos & Ventilação mecânica e vasopressor: em curso, horas na janela e dose máxima & 6 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Três cuidados evitam que o modelo veja o que não existiria no momento de um alerta real.
+
+\textbf{O horário de cada dado.} Os exames de laboratório entram pelo horário em que o resultado ficou disponível, e não pelo da coleta: na mediana, o resultado sai de 47 minutos a 1 hora e 45 minutos depois da coleta, e em 10\% das amostras de bioquímica o atraso é de cerca de 5 horas ou mais. Usar o horário da coleta daria ao modelo um resultado que a equipe ainda não tinha.
+
+\textbf{Os atributos que entregam o critério.} Antibióticos e culturas não são atributos de nenhum dos dois modelos, porque definem a suspeita de infecção. No modelo de choque, saem também o lactato, o vasopressor, o componente cardiovascular e o total do SOFA (que pontuam o vasopressor) e as contagens de gasometria (que indicam se o lactato foi medido); ficam 202 atributos. Em 64,2\% dos choques, o vasopressor começa antes de o lactato alto ser medido: com esses atributos, o modelo aprenderia que o choque vem quando o resultado do lactato chegar, e não o estado do paciente.
+
+\textbf{O tratamento das medições.} Valores fora de faixas fisiológicas plausíveis, tomadas de \cite{vandewater2024,harutyunyan2019}, são descartados em vez de cortados no limite; a escala de Glasgow registrada como normal em pacientes que não puderam ser avaliados, em geral por estarem intubados, é tratada como ausente; e a diurese das primeiras horas é dividida apenas pelas horas da janela que estão dentro da UTI.
+
+Para cada medição entrar em 12 ou 24 janelas sem gerar centenas de milhões de linhas, os resumos são calculados por somas móveis sobre faixas horárias, em lotes de 4.000 estadias, e conferidos em uma amostra contra o cálculo direto. A grade completa tem 8.180.830 janelas.
+
+\subsection{Treinamento, seleção e validação}
+
+São comparados quatro algoritmos: Regressão Logística (com imputação pela mediana, indicador de ausência e padronização, ajustados só nos dados de treino), Random Forest, XGBoost e LightGBM. Os três modelos de árvore recebem os valores ausentes como estão: em dados de UTI, o fato de um exame não ter sido pedido é informativo, e a imputação apagaria essa informação. Redes neurais recorrentes não foram treinadas: com os atributos já resumidos em uma linha por janela, o problema é tabular, caso em que os modelos de árvore costumam ser competitivos \cite{grinsztajn2022}, e o custo de ajuste de redes seria incompatível com o equipamento disponível.
+
+Como são milhões de janelas, quase todas negativas, o treino usa todas as janelas positivas e 5\% das negativas, sorteadas de forma uniforme por uma função determinística da estadia e da hora. Nenhuma técnica de sobreamostragem ou de geração de exemplos sintéticos é usada. Nas métricas da validação, cada negativa sorteada recebe peso 20, de modo que os valores correspondam à proporção real de positivos; no teste, todas as janelas entram, sem sorteio.
+
+Toda escolha é feita na validação cruzada de quatro partes por paciente, sem consulta ao teste, em três passos para cada alvo e cada hora de início: (i) uma seleção progressiva dos blocos de atributos, que acrescenta o bloco de maior ganho de AUPRC enquanto o ganho for de pelo menos 0,002; (ii) uma busca aleatória de hiperparâmetros \cite{bergstra2012}, com 6 a 12 combinações por algoritmo; e (iii) a escolha do algoritmo de maior AUPRC média.
+
+Os modelos são comparados com três referências, calculadas com os mesmos dados e no mesmo momento da predição: o SOFA total da última hora, o qSOFA e um modelo que recebe apenas a hora da estadia, chamado aqui de relógio. O relógio é necessário porque a proporção de janelas positivas é muito maior nas primeiras horas (Fig.~\ref{fig:positivas}): um modelo pode parecer bom apenas por saber que a estadia está no começo. No choque, há uma quarta referência, a regra ``o paciente está com vasopressor'', que usa um dado proibido ao modelo e serve para medir o que esse dado entregaria. O escore SAPS~II não é usado como referência porque resume os piores valores das primeiras 24 horas de UTI \cite{legall1993} e, portanto, não existe no momento da maior parte das predições.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{positivas_por_hora.png}
+\caption{Proporção de janelas positivas e número de janelas por hora desde a entrada na UTI. As linhas verticais marcam as três horas de início da predição (1, 6 e 12 horas).}
+\label{fig:positivas}
+\end{figure}
+
+\subsection{Avaliação no teste}
+
+Só o modelo escolhido de cada alvo e início é levado ao teste, treinado nas quatro partes de treino. A incerteza é estimada por \textit{bootstrap} com 200 reamostragens de pacientes \cite{efron1993}, e não de janelas, que não são independentes entre si. Além do desempenho geral, os modelos são medidos dentro de faixas de horas da estadia, onde o relógio perde o efeito, e em recortes definidos pelo que se sabe no momento da predição, como as janelas anteriores a qualquer suspeita de infecção e as janelas sem vasopressor em curso.
+
+\subsection{Do escore ao alerta}
+
+O escore de um paciente que piora fica alto por muitas horas seguidas, e contar cada hora acima do limiar como um alerta não representa o que a equipe receberia. Seis regras de alarme são comparadas: o alarme a cada hora acima do limiar; em duas horas seguidas; pela média de três horas; e com um período de silêncio de 6, 12 ou 24 horas depois de cada alarme.
+
+O alerta é medido por estadia. A sensibilidade é a proporção das estadias com o evento que receberam algum alarme nas 6 horas anteriores a ele. O custo é medido pela proporção das estadias sem o evento que receberam algum alarme, pelo número de alarmes por dia nessas estadias e pelo número de alarmes falsos por alarme verdadeiro, a medida usada por Moor et al. \cite{moor2023}. Dois pontos de operação são fixados de antemão, com 80\% e com 50\% das estadias com o evento alertadas. A regra e o limiar de cada ponto são escolhidos em uma das partes de treino, com um modelo treinado nas outras três, e só então aplicados ao teste.
+
+\section{Resultados}
+\label{sec:resultados}
+
+\subsection{As definições nos dados}
+
+Com a definição deste trabalho, 25.679 das 94.458 estadias têm sepse (27,2\%), de 20.294 pacientes, contra 43,7\% pela definição do \textit{mimic-code}: as regras da suspeita de infecção retiram mais de um terço das sepses. As sepses retiradas são, em média, muito menos graves. Entre as sepses do \textit{mimic-code}, as que cumprem as duas regras (hemocultura e antibiótico intravenoso mantido) têm mortalidade hospitalar de 24,0\%; as que não cumprem nenhuma, de 6,5\%, abaixo dos 7,3\% das estadias sem sepse. A diferença se mantém quando são excluídos os óbitos das primeiras 72 horas, que a regra da duração trata como exceção (16,7\% contra 4,5\%). A mortalidade menor não prova a ausência de infecção, mas é coerente com a hipótese de que parte dessas suspeitas vem de rotinas, e não de investigação de infecção.
+
+O choque séptico ocorre em 6.253 estadias, 24,4\% das sepses e 6,6\% de todas as estadias. A mortalidade hospitalar é de 45,1\% no choque séptico, 18,4\% na sepse sem choque e 7,2\% nas estadias sem sepse. O grupo separado pela definição fica, portanto, acima dos 40\% que o Sepsis-3 associa ao choque séptico \cite{shankarhari2016}, o que valida o rótulo. Com outras folgas (3 ou 12 horas entre o lactato e o vasopressor; períodos de busca mais curtos ou mais longos), o número de choques varia de 5.917 a 6.397 e a mortalidade, de 44,4\% a 45,5\%: a definição é estável em relação aos parâmetros escolhidos. Na mediana, o choque começa 2,7 horas depois da sepse.
+
+Os eventos se concentram no começo da estadia. Das 25.679 sepses, 8.769 começam antes da entrada na UTI e 5.887 na primeira hora, e não podem ser previstas com dados da UTI. Com a primeira predição em 1 hora, 10.941 estadias têm alguma janela positiva de sepse; em 6 horas, 3.765; em 12 horas, 1.889. No choque, são 5.383, 2.587 e 1.611. As janelas positivas são raras: 2,80\% das janelas de sepse e 0,48\% das de choque a partir de 1 hora, e 0,95\% e 0,23\% a partir de 12 horas.
+
+\subsection{Validação cruzada}
+
+\textbf{Referências.} Na sepse, o SOFA e o qSOFA ficam perto do acaso nos três inícios (AUROC de 0,43 a 0,57). O resultado é esperado para o SOFA, já que as janelas avaliadas têm SOFA 0 ou 1 e o evento é justamente a passagem para 2. O relógio, que só conhece a hora da estadia, supera os dois escores clínicos (AUROC de 0,784 a partir de 1 hora e de 0,634 a partir de 12 horas), o que confirma a necessidade de usá-lo como referência. No choque, o SOFA é a melhor referência clínica (AUROC de 0,610 a 0,796), e a regra do vasopressor alcança AUROC de 0,67 a 0,70.
+
+\textbf{Modelos.} Com os hiperparâmetros padrão e todos os atributos, o LightGBM tem a maior AUPRC nos dois alvos e nos três inícios. Depois do ajuste, o LightGBM e o XGBoost praticamente empatam, com diferenças menores que o desvio-padrão entre as partes, e ficam à frente do Random Forest e da Regressão Logística. Foram escolhidos o LightGBM para os inícios de 1 e de 6 horas e o XGBoost para o de 12 horas, nos dois alvos. A seleção de blocos de atributos simplificou os modelos (de dois a cinco dos seis blocos), mas não os melhorou: o ganho veio do ajuste dos hiperparâmetros.
+
+\textbf{Dentro de cada faixa de horas.} Medido dentro de faixas de horas da estadia, o relógio cai para perto do acaso (AUROC de 0,50 a 0,58), enquanto os modelos mantêm AUROC de 0,79 a 0,84 na sepse e de 0,89 a 0,93 no choque. O que os modelos separam, portanto, vai além do momento da estadia.
+
+\subsection{Desempenho no teste}
+
+A Tabela~\ref{tab:teste} traz o desempenho dos seis modelos no conjunto de teste, que tem 12.885 pacientes e 18.429 estadias. Os resultados confirmam os da validação cruzada: a AUPRC da validação fica dentro do intervalo de confiança do teste em cinco dos seis modelos, e no sexto o teste fica acima. Os modelos de sepse têm AUPRC de 7,6 a 9,6 vezes o acaso, e os de choque, de 21,5 a 29,5 vezes. A Fig.~\ref{fig:pr} mostra as curvas de precisão por sensibilidade dos modelos com início em 1 hora, ao lado das referências.
+
+\begin{table}[t]
+\caption{Desempenho por janela no conjunto de teste (IC de 95\% por \textit{bootstrap} de pacientes)}
+\label{tab:teste}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Alvo & Início & AUROC & AUPRC & AUPRC/acaso \\
+\midrule
+Sepse & 1 h & 0,894 (0,886--0,901) & 0,257 (0,240--0,276) & 8,8 \\
+Sepse & 6 h & 0,875 (0,865--0,889) & 0,146 (0,130--0,169) & 9,6 \\
+Sepse & 12 h & 0,846 (0,825--0,866) & 0,072 (0,058--0,092) & 7,6 \\
+Choque & 1 h & 0,942 (0,937--0,949) & 0,140 (0,125--0,156) & 29,5 \\
+Choque & 6 h & 0,927 (0,917--0,935) & 0,061 (0,051--0,076) & 21,5 \\
+Choque & 12 h & 0,931 (0,919--0,941) & 0,057 (0,042--0,075) & 25,4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{pr_sepse_1h_teste.png}\\[2mm]
+\includegraphics[width=\columnwidth]{pr_choque_1h_teste.png}
+\caption{Curvas de precisão por sensibilidade no teste, com a predição a partir de 1 hora: sepse (acima) e choque séptico (abaixo), com as referências.}
+\label{fig:pr}
+\end{figure}
+
+No teste, as referências repetem o comportamento da validação. Na sepse, o SOFA e o qSOFA ficam entre 0,9 e 1,2 vez o acaso, e o relógio, entre 2,0 e 3,0 vezes. No choque, o SOFA vai de 2,3 a 5,1 vezes o acaso, a regra do vasopressor de 2,4 a 2,9 vezes e o qSOFA de 1,5 a 1,9 vez. Em todos os casos, o limite inferior do intervalo de confiança do modelo fica acima do limite superior de todas as referências do mesmo início. O modelo de choque, que não vê o vasopressor, antecipa o choque muito melhor do que a regra que o vê.
+
+\textbf{Pontos de operação por janela.} Com o limiar que dá 80\% de sensibilidade por janela, a especificidade vai de 72,5\% a 90,6\%, e o VPP, de 1,5\% a 11,8\%; com 50\% de sensibilidade, de 91,1\% a 97,6\% e de 3,8\% a 23,9\%. Mesmo com boa discriminação, a raridade dos eventos faz com que a maior parte das horas com escore alto não preceda o evento, o que motiva a avaliação do alerta por estadia.
+
+\textbf{Calibração.} Como o treino usa 5\% das negativas, o escore bruto superestima o risco de 7 a 13 vezes. Corrigido analiticamente pela fração amostrada, ele fica de 13\% a 34\% abaixo da proporção real de positivos.
+
+\textbf{Recortes.} Nas janelas anteriores a qualquer suspeita de infecção, em que um alerta acrescentaria mais ao que a equipe já sabe, o modelo de sepse mantém AUROC de 0,837 a 0,870, mas com precisão absoluta baixa, porque só 13\% a 18\% das janelas positivas estão ali. No choque, 54\% a 59\% das janelas positivas ocorrem antes de o vasopressor começar, e é nelas que o modelo separa melhor (AUROC de 0,933 a 0,949, contra 0,82 a 0,87 nas janelas com vasopressor em curso). Entre os pacientes com sepse já confirmada, a pergunta de maior interesse prático, a AUROC é de 0,869 a 0,883.
+
+\subsection{A hora da primeira predição}
+
+Nas janelas a partir de 12 horas, que os três desenhos têm em comum, os modelos de sepse treinados desde 1 e desde 6 horas superam o treinado só a partir de 12 horas: a AUPRC é de 0,082 e 0,085 contra 0,072, com diferenças pareadas cujos intervalos de confiança não incluem o zero. No choque, o modelo de 1 hora fica ligeiramente à frente na AUPRC (0,069 contra 0,057) e empata na AUROC. Treinar com as primeiras horas da estadia, portanto, não prejudica o desempenho nas horas seguintes, e amplia muito o alcance: das 5.281 estadias com sepse do teste, o desenho de 1 hora tem como prever 41,9\%, e o de 12 horas, 6,9\%; dos 1.257 choques, 85,8\% contra 25,5\%.
+
+\subsection{O que os modelos aprenderam}
+
+Na sepse, a hora da estadia é o atributo de maior importância nos modelos de 1 e de 6 horas (11,7\% e 8,8\% da importância total pelos valores SHAP), o que é coerente com o efeito do relógio. Os demais atributos entre os mais importantes têm o sentido clínico esperado: a escala de Glasgow mais baixa, a temperatura, a frequência respiratória e os leucócitos mais altos, a saturação de oxigênio, a pressão arterial e a diurese mais baixas aumentam o escore.
+
+No choque, o atributo mais importante nos três modelos é a pressão sistólica mínima da janela (5,6\% a 8,1\%), seguida dos marcadores de acidose metabólica (excesso de base e ânion \textit{gap}), que acompanham a elevação do lactato. A hora da estadia pesa cerca de metade do que pesa na sepse.
+
+\subsection{O alerta}
+
+Entre as seis regras de alarme, o silêncio de 6 horas foi a escolhida em todos os casos (dois alvos, três inícios e dois pontos de operação): no nível de 80\% de sensibilidade, ela dá de 2,6 a 4,2 vezes menos alarmes por dia que o alarme a cada hora (Fig.~\ref{fig:custo}). Exigir duas horas seguidas acima do limiar é a regra mais cara.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{custo_alerta_sepse.png}
+\caption{Alarmes por dia nas estadias sem sepse em função da proporção de estadias com sepse alertadas, para cada regra de alarme e cada hora de início. O período de silêncio de 6 horas é a regra de menor custo em todos os níveis de sensibilidade.}
+\label{fig:custo}
+\end{figure*}
+
+A Tabela~\ref{tab:alerta} mostra o alerta no teste, no ponto de 80\%. A sensibilidade por estadia fica entre 79,5\% e 84,4\%, perto da pedida, o que indica que a regra e o limiar escolhidos no treino se mantêm em pacientes não vistos. Como a sensibilidade conta apenas os eventos que cada desenho alcança, a tabela traz também os eventos avisados a tempo como proporção de todos os eventos do teste, a medida que compara os inícios de forma justa.
+
+\begin{table*}[t]
+\caption{O alerta no conjunto de teste, no ponto de operação de 80\% de sensibilidade por estadia (regra: silêncio de 6 horas)}
+\label{tab:alerta}
+\centering
+\footnotesize
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+Alvo & Início & \begin{tabular}[c]{@{}c@{}}Sensibilidade\\por estadia\end{tabular} & \begin{tabular}[c]{@{}c@{}}Eventos avisados\\a tempo\end{tabular} & \begin{tabular}[c]{@{}c@{}}\% de todos os\\eventos do teste\end{tabular} & \begin{tabular}[c]{@{}c@{}}Estadias sem o\\evento com alarme\end{tabular} & \begin{tabular}[c]{@{}c@{}}Alarmes\\por dia\end{tabular} & \begin{tabular}[c]{@{}c@{}}Falsos por\\verdadeiro\end{tabular} & \begin{tabular}[c]{@{}c@{}}Antecedência\\mediana\end{tabular} \\
+\midrule
+Sepse & 1 h & 81,4\% & 1.801 & 34,1\% & 52,8\% & 0,79 & 4,4 & 2,1 h \\
+Sepse & 6 h & 80,4\% & 602 & 11,4\% & 48,7\% & 0,87 & 12,1 & 4,4 h \\
+Sepse & 12 h & 79,5\% & 291 & 5,5\% & 47,7\% & 1,10 & 26,6 & 6,6 h \\
+Choque & 1 h & 82,3\% & 888 & 70,6\% & 49,1\% & 0,34 & 14,9 & 3,2 h \\
+Choque & 6 h & 80,2\% & 405 & 32,2\% & 28,8\% & 0,36 & 31,4 & 6,8 h \\
+Choque & 12 h & 84,4\% & 271 & 21,6\% & 25,3\% & 0,40 & 45,5 & 9,7 h \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+O alerta com início em 1 hora avisa a tempo 1.801 das 5.281 sepses do teste (34,1\%) e 888 dos 1.257 choques (70,6\%), cerca de seis e de três vezes mais que o de 12 horas, com menos alarmes por dia. No ponto de 50\%, o alerta de 1 hora avisa 1.109 sepses e 563 choques, com 0,23 e 0,07 alarme por dia, e a proporção de estadias sem o evento que recebem algum alarme cai para 18,4\% e 13,7\%. O custo, porém, é alto no ponto de 80\%: cerca de metade das estadias sem sepse recebe algum alarme de sepse ao longo da internação.
+
+Parte dos avisos chega pouco antes do evento. Das 1.801 sepses avisadas pelo alerta de 1 hora, 700 são avisadas com pelo menos 3 horas de antecedência; dos 888 choques, 462. Com essa exigência, a vantagem do início de 1 hora sobre o de 12 horas cai de 6,2 para 3,3 vezes na sepse e de 3,3 para 2,2 vezes no choque.
+
+Usado como alerta, com a mesma regra de alarme, o qSOFA $\geq$ 2 avisa a tempo de 16,8\% a 21,8\% das estadias com sepse, com 0,56 a 0,58 alarme por dia: menos sensibilidade e mais alarmes que o ponto de 50\% do modelo. No choque, ele alcança sensibilidade semelhante à do ponto de 50\% do modelo, mas com 10 a 16 vezes mais alarmes por dia.
+
+\textbf{Quem recebe os alarmes falsos.} O modelo de sepse não vê a cultura nem o antibiótico; ele só pode prever a disfunção orgânica, que também ocorre sem infecção. No alerta de 1 hora, 46,0\% dos alarmes falsos de sepse, dados em estadias sem sepse, são seguidos de um SOFA $\geq$ 2 nas horas seguintes: o alarme antecipa uma disfunção orgânica sem a infecção que caracterizaria a sepse. Ainda assim, o modelo não é um preditor genérico de piora: contra a disfunção orgânica de qualquer causa, a AUROC cai de 0,893 para 0,737. No choque, os alarmes falsos se concentram proporcionalmente nos pacientes com sepse sem choque, que a equipe já acompanha de perto.
+
+\subsection{Análises de sensibilidade}
+
+\textbf{Sepses que começam pela primeira medida.} O SOFA do \textit{mimic-code} trata o dado ausente como normal. Na chegada à UTI, o paciente pode ter SOFA abaixo de 2 apenas por falta de medida, e o SOFA chega a 2 quando os primeiros resultados aparecem. Classificando cada sepse pelos componentes que subiram no início do episódio, 58,9\% das sepses alcançadas pelo desenho de 1 hora começam na primeira hora de SOFA da estadia ou apenas por componentes medidos pela primeira vez, contra 22,9\% no de 12 horas. O alerta acerta mais essas sepses do que as de piora de um componente já medido (88,0\% a 95,0\% contra 63,6\%). Sem elas, o alerta de 1 hora ainda avisa a tempo 2,9 vezes mais sepses que o de 12 horas (622 contra 218), e 1,8 vez mais com pelo menos 3 horas de antecedência (324 contra 177). A vantagem de começar a prever na primeira hora se mantém, mas é menor do que a contagem bruta sugere.
+
+\textbf{Horizonte.} Com o alarme contado como verdadeiro até 12 horas antes do evento, o custo do alerta cai (de 4,2 para 3,0 alarmes falsos por verdadeiro na sepse a partir de 1 hora, nas janelas válidas para os dois horizontes); com 3 horas, sobe (de 4,4 para 7,0). Treinar o modelo novamente para cada horizonte praticamente não muda o alerta: a diferença está na forma de contar o alarme verdadeiro. As conclusões sobre as horas de início não dependem do horizonte.
+
+\textbf{Rótulos incertos e gasometria no choque.} Sepses com vasopressor e nenhum lactato medido ficam como ``sem choque'' pela definição, mas o rótulo é incerto. Retirá-las do treino e da avaliação não altera o desempenho (AUPRC de 0,142 contra 0,140 no teste, a partir de 1 hora). Já a retirada de todas as medidas de gasometria e dos marcadores de acidose reduz a AUPRC em cerca de um quarto na validação cruzada (de 0,130 para 0,098 a partir de 1 hora). Parte do sinal vem da acidose que acompanha o lactato alto, e parte do simples fato de a gasometria ter sido colhida, que indica a preocupação da equipe. Mesmo sem esses atributos, o modelo fica com 13,5 a 20,4 vezes o acaso, muito acima das referências.
+
+\section{Discussão}
+\label{sec:discussao}
+
+\subsection{Comparação com a literatura}
+
+A Tabela~\ref{tab:literatura} reúne trabalhos representativos de predição de sepse e de choque séptico. Os valores são os relatados pelos autores e não foram reproduzidos neste trabalho. A comparação direta de números entre estudos é limitada por diferenças na definição do evento, na população, na pergunta respondida pelo modelo e na proporção de positivos; por isso, a leitura a seguir é feita por tipo de diferença.
+
+\begin{table*}[t]
+\caption{Trabalhos de predição de sepse e de choque séptico e este trabalho. Os resultados são os relatados pelos autores, em populações e com definições diferentes, e não são diretamente comparáveis entre si}
+\label{tab:literatura}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{2.5cm}p{2.6cm}LLL@{}}
+\toprule
+Trabalho & Dados & Definição do evento & Desenho da predição & Resultado relatado \\
+\midrule
+\multicolumn{5}{@{}l}{\textit{Sepse}} \\
+Jesus e Coelho \cite{jesus_tcc} & MIMIC-III & Código de diagnóstico (CID-9) & Uma classificação por internação, com os sinais vitais das primeiras 24 h & AUROC de 0,70 sem balanceamento e de até 0,96 com balanceamento das classes \\
+Nemati et al. \cite{nemati2018} & Hospitais Emory e MIMIC-III & Sepsis-3, início na disfunção & Horária, de 4 a 12 h antes & AUROC de 0,83 a 0,85 \\
+Cohen et al. \cite{cohen2024} & MIMIC-III & Sepsis-3, três convenções de início & Horária, horizonte de 6 h & LightGBM com AUROC de 0,83 com o início na disfunção \\
+Moor et al. \cite{moor2023} & MIMIC-III, eICU, HiRID e AUMCdb & Sepsis-3 & Horária & AUROC de 0,846 (interna) e 0,761 (externa); 1,4 alarme falso por verdadeiro com 80\% de sensibilidade, com no máximo um alarme por estadia \\
+Wong et al. \cite{wong2021} & Um centro acadêmico, 38.455 internações & Critério próprio do estudo & Escore proprietário ao longo da internação & AUROC de 0,63; alerta em 18\% das internações \\
+\textbf{Este trabalho} & MIMIC-IV v3.1, 94.458 estadias & Sepsis-3, suspeita restrita, início na disfunção & Horária, horizonte de 6 h, horas com SOFA $<$ 2 & AUROC de 0,846 a 0,894; AUPRC de 7,6 a 9,6 vezes o acaso; 3,4 estadias sem sepse alertadas por estadia com sepse alertada com 80\% de sensibilidade (início em 1 h) \\
+\midrule
+\multicolumn{5}{@{}l}{\textit{Choque séptico}} \\
+Henry et al. \cite{henry2015} & MIMIC-II & Hipotensão apesar de reposição volêmica & Escore contínuo & AUROC de 0,83 \\
+Fagerström et al. \cite{fagerstrom2019} & MIMIC-III & Hipotensão apesar de reposição volêmica & Horária & AUROC de 0,83 \\
+Liu et al. \cite{liu2019} & MIMIC-III & Sepsis-3 & Entre pacientes com sepse & AUROC de 0,93 \\
+Kim et al. \cite{kim2024} & MIMIC-IV v2.0, 11.780 estadias (37\% com choque) & Lactato $\geq$ 2 e vasopressor após a sepse & Horária, entre pacientes com suspeita de infecção e sepse & 94\% dos choques alertados nas 8 h anteriores; sensibilidade de 0,96 e especificidade de 0,48 por estadia \\
+Pessoa et al. \cite{pessoa2022} & Uma UTI brasileira, 720 pacientes & Uso de vasopressor & Uma predição por paciente, na admissão & AUROC de 0,98 a 1,00 \\
+\textbf{Este trabalho} & MIMIC-IV v3.1, 94.458 estadias & Sepsis-3 (lactato e vasopressor), nunca antes da sepse & Horária, horizonte de 6 h, todas as estadias; sem lactato e vasopressor como atributos & AUROC de 0,927 a 0,942; AUPRC de 21,5 a 29,5 vezes o acaso; 14,9 alarmes falsos por verdadeiro (início em 1 h) \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\textbf{Trabalhos com a mesma pergunta.} Os estudos mais próximos deste são os que fazem uma predição horária da sepse pelo Sepsis-3, com o início na disfunção orgânica. Nesses, a AUROC relatada fica entre 0,83 e 0,85 \cite{nemati2018,cohen2024,moor2023}. Os modelos deste trabalho ficam entre 0,846 e 0,894, na mesma faixa. A semelhança deve ser lida com dois cuidados. Primeiro, o valor mais alto, do modelo com início em 1 hora, inclui o efeito da hora da estadia; dentro de cada faixa de horas, a AUROC fica entre 0,81 e 0,86. Segundo, este trabalho avalia a sepse apenas nas horas com SOFA abaixo de 2, o que não é feito em todos os estudos. O resultado sustenta que os modelos estão no nível do que a literatura relata para a mesma tarefa, e não que a superam.
+
+\textbf{Trabalhos com outra pergunta.} Modelos que fazem uma única classificação por paciente ou por internação respondem se o evento ocorre em algum momento, e não se ele está para começar. É o caso de Jesus e Coelho \cite{jesus_tcc} e de Pessoa et al. \cite{pessoa2022}. No primeiro, o rótulo é o diagnóstico registrado na internação, sem horário de início, e as métricas mais altas foram obtidas em conjuntos de dados balanceados, cuja proporção de classes difere da observada na UTI. No segundo, o choque é definido pelo uso de vasopressor em qualquer momento da estadia. Em ambos, as áreas sob a curva não são comparáveis às de um alerta horário avaliado na proporção real de eventos, em que menos de 3\% das janelas são positivas. A diferença não está na qualidade dos modelos, mas na tarefa: este trabalho optou pela formulação mais próxima do uso à beira do leito, que é também a mais difícil.
+
+\textbf{Efeito da proporção de positivos.} A AUPRC e o VPP dependem da proporção de eventos, que varia de menos de 1\% a quase 40\% entre os estudos da Tabela~\ref{tab:literatura}. Por isso, este trabalho relata a AUPRC como múltiplo do acaso e, ao comparar o custo do alerta, ajusta as razões à proporção de eventos do estudo de referência. O ajuste supõe que a sensibilidade e a especificidade não mudam com a população e serve apenas para comparar ordens de grandeza.
+
+\textbf{O custo do alerta de sepse.} Moor et al. \cite{moor2023} relatam 1,4 alarme falso por alarme verdadeiro com 80\% de sensibilidade, na validação interna, com a proporção de estadias com sepse fixada em 18,8\% no teste. No sistema deles, cada estadia recebe no máximo um alarme, de modo que a razão equivale ao número de estadias sem sepse alertadas por estadia com sepse alertada. Nessa mesma unidade, o alerta deste trabalho com início em 1 hora, no ponto de 80\%, tem 3,4 estadias sem sepse alertadas por estadia com sepse alertada, com 16,2\% das estadias avaliadas com sepse; ajustado à proporção de 18,8\%, 2,8. Contados todos os alarmes repetidos de uma mesma estadia, que um alerta contínuo como o deste trabalho emite, são 4,4 alarmes falsos por verdadeiro. O alerta deste trabalho custa, portanto, cerca de duas vezes o daquele estudo, que usa uma rede neural treinada com quatro bases de dados; as definições de alarme verdadeiro também não são idênticas, e a comparação vale para a ordem de grandeza. Em relação ao modelo proprietário avaliado por Wong et al. \cite{wong2021}, que emitiu alerta em 18\% das internações e identificou 33\% das sepses, o alerta deste trabalho no ponto de 50\% emite alarme em 24,8\% das estadias avaliadas e avisa a tempo 50,1\% das sepses que o desenho alcança; as populações (internações hospitalares e estadias de UTI) são diferentes.
+
+\textbf{Choque séptico.} A comparação é menos direta por três motivos. O TREWScore \cite{henry2015} e o LiSep LSTM \cite{fagerstrom2019} usam uma definição de choque anterior ao Sepsis-3. Liu et al. \cite{liu2019} e Kim et al. \cite{kim2024} usam o Sepsis-3, mas preveem o choque apenas entre pacientes com sepse, enquanto este trabalho acompanha todas as estadias de UTI, o que eleva a AUROC por incluir muitos pacientes de baixo risco: restrito às janelas com sepse já confirmada, o modelo deste trabalho tem AUROC de 0,869 a 0,883, contra 0,927 a 0,942 no conjunto. Por fim, este trabalho exclui dos atributos o lactato e o vasopressor, que definem o evento, ao passo que Kim et al. usam o lactato entre as variáveis de entrada; na análise de falhas deles, as estadias com alarme falso tinham lactato médio de 2,42~mmol/L, e os choques não alertados, de 1,36~mmol/L. Em termos de alerta por estadia, Kim et al. relatam sensibilidade de 0,96 e especificidade de 0,48 entre pacientes com sepse; neste trabalho, no ponto de 80\% com início em 1 hora, a sensibilidade é de 82,3\% e, entre as estadias com sepse sem choque, 69\% recebem algum alarme. Nessa população, portanto, o alerta deste trabalho não supera o de Kim et al.
+
+\textbf{O que a comparação mostra.} Em conjunto, os resultados indicam que os modelos deste trabalho discriminam no nível da literatura para a mesma tarefa, com atributos mais restritos e uma definição de evento mais conservadora, e que o custo do alerta, medido nas mesmas unidades, é maior que o do melhor estudo de referência. O trabalho também confirma, com dados próprios, observações recentes da literatura: a de que a definição do início muda os números tanto quanto o modelo \cite{cohen2024}, e a de que parte do desempenho de modelos de sepse vem de sinais da ação da equipe \cite{kamran2024}. Em um experimento preliminar deste trabalho, incluir como atributos o primeiro antibiótico e a primeira hemocultura elevou a AUPRC do modelo de sepse de 0,058 para 0,084; esse ganho foi deliberadamente recusado.
+
+\subsection{Limitações}
+
+\textbf{Dados e validade externa.} A MIMIC-IV vem de um único hospital acadêmico dos Estados Unidos, e o estudo é retrospectivo. Não houve validação em outra base, e a literatura mostra que o desempenho de modelos de sepse cai em hospitais não vistos no treino \cite{reyna2020,moor2023}. A aplicação a UTIs brasileiras exigiria validação local.
+
+\textbf{Definições.} O SOFA basal é assumido como zero, de modo que uma disfunção crônica conta como disfunção aguda. O SOFA do \textit{mimic-code} trata o dado ausente como normal, o que faz parte das sepses começar quando os primeiros exames chegam, e associa os exames à hora da coleta, e não à do resultado. O choque só pode ser identificado quando há um lactato medido; a reposição volêmica não é verificada. Com o lactato anotado pela enfermagem, além do da gasometria, haveria 7\% mais choques.
+
+\textbf{Modelagem.} Em razão do equipamento disponível, o treino usou 5\% das janelas negativas, a busca de hiperparâmetros avaliou poucas combinações e redes neurais não foram treinadas. A seleção de blocos de atributos não trouxe ganho em relação ao uso de todos os blocos. A presença dos valores de gasometria informa ao modelo de choque que o exame foi colhido, um sinal da preocupação da equipe que não foi retirado.
+
+\textbf{Avaliação.} O conjunto de teste já havia sido consultado em uma versão preliminar do trabalho, restrita à predição a partir de 12 horas; na versão final, nenhuma escolha foi feita com base nele, mas parte das decisões de desenho veio do que a versão preliminar mostrou. As medidas do alerta por estadia não têm intervalo de confiança. A utilidade clínica do alerta, isto é, se o aviso mudaria a conduta e o desfecho, não pode ser medida em um estudo retrospectivo.
+
+\section{Conclusão}
+\label{sec:conclusao}
+
+Este trabalho desenvolveu e avaliou modelos de aprendizado de máquina para a predição horária de sepse e de choque séptico em pacientes de UTI, com a base MIMIC-IV v3.1 e os critérios do consenso Sepsis-3. A construção dos rótulos mostrou-se a etapa mais determinante. A definição de sepse disponível no repositório \textit{mimic-code} inclui profilaxia cirúrgica e culturas de rastreamento, e a restrição da suspeita de infecção reduziu as estadias com sepse de 43,7\% para 27,2\%, retirando um grupo com mortalidade inferior à das estadias sem sepse. O início da sepse foi marcado na disfunção orgânica, e o choque séptico, que não existe pronto na base, foi derivado e validado pela mortalidade de 45,1\% do grupo que a definição separa.
+
+No conjunto de teste, separado por paciente, os modelos de gradiente por árvores alcançaram AUROC de 0,846 a 0,894 na sepse e de 0,927 a 0,942 no choque séptico, com AUPRC de 7,6 a 29,5 vezes o acaso, muito acima do SOFA, do qSOFA e de um modelo que conhece apenas a hora da estadia, e sem usar como atributos os dados que definem os eventos. Começar a predição na primeira hora de UTI, em vez de esperar 12 horas, não reduziu o desempenho nas horas seguintes e multiplicou os eventos alcançados. Como alerta por estadia, com um período de silêncio de 6 horas entre alarmes, o modelo de sepse avisou a tempo 34\% de todas as sepses do teste, e o de choque, 71\% de todos os choques, com menos de um alarme por dia nos pacientes sem o evento.
+
+Os resultados também delimitam o que esses modelos não fazem. A maior parte das sepses começa antes da entrada na UTI ou na primeira hora e não pode ser prevista com dados da UTI; parte das sepses previstas começa quando os primeiros exames chegam; e, no ponto de maior sensibilidade, cerca de metade dos pacientes sem o evento recebe algum alarme. Relatar esses custos ao lado da discriminação é, na avaliação deste trabalho, condição para que modelos desse tipo sejam comparados de forma honesta.
+
+Como trabalhos futuros, propõem-se: a validação externa em outras bases de UTI; a inclusão dos dados do pronto-socorro, para alcançar as sepses que começam antes da UTI; o uso de modelos sequenciais, como redes recorrentes, sobre as séries temporais; o cálculo do SOFA com os exames no horário do resultado; atributos de histórico da estadia; intervalos de confiança para as medidas do alerta; e, em etapa posterior, a avaliação prospectiva do alerta.
+
+% \section*{Agradecimentos}
+% TODO (autor): agradecimentos.
+
+\bibliographystyle{IEEEtran}
+\bibliography{referencias}
+
+\end{document}
