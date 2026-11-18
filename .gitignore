@@ -72,3 +72,6 @@ docs/*.blg
 docs/*.log
 docs/*.out
 docs/*.synctex.gz
+
+# PDFs das referências (direitos autorais dos editores)
+docs/artigos/
