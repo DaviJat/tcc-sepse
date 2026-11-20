@@ -1,8 +1,20 @@
 # TCC — Predição Precoce de Sepse e Choque Séptico na UTI com Aprendizado de Máquina
 
-Projeto de TCC que desenvolve e avalia dois modelos de aprendizado de máquina, um para a sepse e outro para o choque séptico, que, a cada hora de internação em UTI, estimam o risco de o evento começar nas seis horas seguintes. Os dados vêm da MIMIC-IV v3.1, e os eventos seguem o consenso Sepsis-3. O ambiente combina notebooks Python, PostgreSQL em Docker e os conceitos SQL do repositório `mimic-code`.
+Trabalho de Conclusão de Curso em Engenharia de Computação na Universidade Estadual de Feira de Santana (UEFS), de Davi Jatobá Galdino, com orientação de Rodrigo Tripodi Calumby e coorientação de Tiago Amador Coelho.
 
-Os modelos de classificação comparados são a Regressão Logística (referência linear), o Random Forest, o XGBoost e o LightGBM, com experimentos rastreados no MLflow. A monografia, em LaTeX, está em `docs/`.
+O projeto desenvolve e avalia dois modelos de aprendizado de máquina, um para a sepse e outro para o choque séptico, que, a cada hora de internação em UTI, estimam o risco de o evento começar nas seis horas seguintes. Os dados vêm da MIMIC-IV v3.1, e os eventos seguem o consenso Sepsis-3. O ambiente combina notebooks Python, PostgreSQL em Docker e os conceitos SQL do repositório `mimic-code`.
+
+Os modelos de classificação comparados são a Regressão Logística (referência linear), o Random Forest, o XGBoost e o LightGBM, com experimentos rastreados no MLflow. A monografia está em [`docs/monografia.pdf`](docs/monografia.pdf), com o código-fonte em LaTeX na mesma pasta.
+
+## Principais resultados
+
+No conjunto de teste, formado por pacientes que não participaram do treinamento, e com a predição a partir da primeira hora de UTI:
+
+- o modelo de sepse alcança AUROC de 0,894 e AUPRC de 0,257 (8,8 vezes o acaso);
+- o modelo de choque séptico alcança AUROC de 0,942 e AUPRC de 0,140 (29,5 vezes o acaso);
+- como alerta por estadia, o modelo de sepse avisa a tempo 81% das sepses que começam depois da primeira predição, e o modelo de choque séptico, 82% dos choques nessa condição (34% de todas as sepses e 71% de todos os choques do teste, já que a maioria das sepses começa antes da UTI ou na primeira hora), com 0,79 e 0,34 alarme por dia nos pacientes sem o evento.
+
+Nenhum dos modelos usa como atributo os dados que definem o próprio evento (antibióticos e culturas, na sepse; lactato e vasopressor, no choque). A metodologia, as limitações e a comparação com a literatura estão na monografia.
 
 ## Estrutura do projeto
 
@@ -14,7 +26,7 @@ Os modelos de classificação comparados são a Regressão Logística (referênc
 │   └── 03_processed/    # Dados processados (não versionados)
 ├── docs/                # Monografia (LaTeX e PDF), referências e figuras
 ├── mimic-code/          # Dependência externa clonada localmente (não versionada)
-├── notebooks/           # A sequência do projeto, de 01 a 12
+├── notebooks/           # A sequência do projeto, de 01 a 12 (figuras/ tem o script da Fig. 1 da monografia)
 ├── src/                 # Código-fonte usado pelos notebooks
 ├── docker-compose.yml   # Banco PostgreSQL local
 └── environment.yml      # Ambiente Conda do projeto
@@ -24,7 +36,7 @@ Os modelos de classificação comparados são a Regressão Logística (referênc
 
 - [Conda](https://docs.conda.io/) ou Mamba;
 - Docker com Docker Compose;
-- acesso autorizado à MIMIC-IV e seus arquivos locais;
+- acesso autorizado à [MIMIC-IV v3.1](https://physionet.org/content/mimiciv/3.1/), concedido pela PhysioNet após treinamento em ética em pesquisa e assinatura do termo de uso, e os arquivos da base baixados localmente;
 - espaço em disco suficiente para os dados e para o banco PostgreSQL.
 
 Os dados da MIMIC-IV possuem acesso controlado e não são distribuídos neste repositório. Siga os termos de uso da base e não versione arquivos que contenham dados clínicos.
@@ -131,7 +143,12 @@ Abra `notebooks/01_exploracao_das_tabelas.ipynb`, selecione o kernel `tcc-sepse`
 
 Os notebooks seguem uma sequência (01 a 12): a exploração das tabelas, a definição da sepse e a tabela da sepse, a definição do choque séptico e a tabela do choque, as janelas e os rótulos, os atributos, os modelos de sepse e de choque, a avaliação no teste, o alerta e as sensibilidades do alerta. Cada um usa o que o anterior gravou no banco ou em `data/03_processed/`, e o markdown de cada notebook explica as escolhas e relata os resultados.
 
-Dois arquivos não são recriados pela sequência e definem os números relatados: `data/03_processed/divisao_pacientes.parquet`, a divisão dos pacientes entre treino e teste (se faltar, o notebook 06 sorteia outra, e os resultados mudam), e as predições da primeira versão do projeto, que a última seção do notebook 10 lê de `antigo/` só para a comparação. No notebook 07, `RECALCULAR = True` apaga e refaz todos os atributos.
+Dois arquivos usados nos números da monografia não estão no repositório, porque são derivados da MIMIC-IV e contêm identificadores de pacientes:
+
+- `data/03_processed/divisao_pacientes.parquet`, a divisão dos pacientes entre treino e teste. Quando o arquivo não existe, o notebook 06 sorteia uma nova divisão, por paciente e estratificada pela sepse e pelo choque, e a grava; com outra divisão, os números diferem dos relatados na monografia;
+- as predições do teste da versão preliminar do projeto, que uma célula da seção 10.10 do notebook 10 lê de `antigo/` apenas para comparar as duas versões. Sem elas, essa célula gera erro e deve ser pulada; as células seguintes não dependem dela.
+
+No notebook 07, `RECALCULAR = True` apaga e refaz todos os atributos.
 
 As saídas dos notebooks mostram dados da MIMIC-IV e não podem ir para o repositório: o `.gitattributes` aplica o filtro `nbstripout` (instale-o uma vez com `nbstripout --install`).
 
@@ -161,3 +178,7 @@ Os dados persistem no diretório configurado como volume do PostgreSQL.
 - Nunca publique o arquivo `.env`, dumps do banco ou os arquivos da MIMIC-IV.
 - As credenciais de exemplo são adequadas somente para desenvolvimento local.
 - Não exponha a porta do PostgreSQL em redes públicas sem autenticação e controles adicionais.
+
+## Licença
+
+O código deste repositório está sob a licença MIT (veja [`LICENSE`](LICENSE)). A licença não se aplica aos dados da MIMIC-IV, que seguem o termo de uso da PhysioNet e não são distribuídos aqui, nem ao repositório `mimic-code`, que tem licença própria.
