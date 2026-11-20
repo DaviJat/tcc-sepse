@@ -1,8 +1,8 @@
-# TCC — Predição e análise de sepse com MIMIC-IV
+# TCC — Predição Precoce de Sepse e Choque Séptico na UTI com Aprendizado de Máquina
 
-Projeto de TCC para extração e análise de dados clínicos de pacientes com sepse a partir da base MIMIC-IV. O ambiente combina notebooks Python, PostgreSQL em Docker e os conceitos SQL do repositório `mimic-code`.
+Projeto de TCC que desenvolve e avalia dois modelos de aprendizado de máquina, um para a sepse e outro para o choque séptico, que, a cada hora de internação em UTI, estimam o risco de o evento começar nas seis horas seguintes. Os dados vêm da MIMIC-IV v3.1, e os eventos seguem o consenso Sepsis-3. O ambiente combina notebooks Python, PostgreSQL em Docker e os conceitos SQL do repositório `mimic-code`.
 
-Os modelos de classificação comparados são a Regressão Logística (referência linear), o Random Forest, o XGBoost e o LightGBM, com experimentos rastreados no MLflow.
+Os modelos de classificação comparados são a Regressão Logística (referência linear), o Random Forest, o XGBoost e o LightGBM, com experimentos rastreados no MLflow. A monografia, em LaTeX, está em `docs/`.
 
 ## Estrutura do projeto
 
@@ -12,6 +12,7 @@ Os modelos de classificação comparados são a Regressão Logística (referênc
 │   ├── 01_raw/          # Dados brutos da MIMIC-IV (não versionados)
 │   ├── 02_interim/      # Dados intermediários (não versionados)
 │   └── 03_processed/    # Dados processados (não versionados)
+├── docs/                # Monografia (LaTeX e PDF), referências e figuras
 ├── mimic-code/          # Dependência externa clonada localmente (não versionada)
 ├── notebooks/           # A sequência do projeto, de 01 a 12
 ├── src/                 # Código-fonte usado pelos notebooks
