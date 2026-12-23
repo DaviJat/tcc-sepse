@@ -179,6 +179,6 @@ Os dados persistem no diretório configurado como volume do PostgreSQL.
 - As credenciais de exemplo são adequadas somente para desenvolvimento local.
 - Não exponha a porta do PostgreSQL em redes públicas sem autenticação e controles adicionais.
 
-## Licença
+## Dados
 
-O código deste repositório está sob a licença MIT (veja [`LICENSE`](LICENSE)). A licença não se aplica aos dados da MIMIC-IV, que seguem o termo de uso da PhysioNet e não são distribuídos aqui, nem ao repositório `mimic-code`, que tem licença própria.
+Os dados da MIMIC-IV seguem o termo de uso da PhysioNet e não são distribuídos aqui. O repositório `mimic-code` tem licença própria.
