@@ -1,5 +1,7 @@
 # TCC — Predição Precoce de Sepse e Choque Séptico na UTI com Aprendizado de Máquina
 
+**Português** | [English](README.en.md)
+
 Trabalho de Conclusão de Curso em Engenharia de Computação na Universidade Estadual de Feira de Santana (UEFS), de Davi Jatobá Galdino, com orientação de Rodrigo Tripodi Calumby e coorientação de Tiago Amador Coelho.
 
 O projeto desenvolve e avalia dois modelos de aprendizado de máquina, um para a sepse e outro para o choque séptico, que, a cada hora de internação em UTI, estimam o risco de o evento começar nas seis horas seguintes. Os dados vêm da MIMIC-IV v3.1, e os eventos seguem o consenso Sepsis-3. O ambiente combina notebooks Python, PostgreSQL em Docker e os conceitos SQL do repositório `mimic-code`.
