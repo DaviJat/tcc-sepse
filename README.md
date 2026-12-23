@@ -1,57 +1,49 @@
-# Early Prediction of Sepsis and Septic Shock in the ICU with Machine Learning
+# TCC — Predição Precoce de Sepse e Choque Séptico na UTI com Aprendizado de Máquina
 
-**English** | [Português](README.pt-BR.md)
+Trabalho de Conclusão de Curso em Engenharia de Computação na Universidade Estadual de Feira de Santana (UEFS), de Davi Jatobá Galdino, com orientação de Rodrigo Tripodi Calumby e coorientação de Tiago Amador Coelho.
 
-Undergraduate thesis in Computer Engineering at the State University of Feira de Santana (UEFS), Brazil, by Davi Jatobá Galdino, supervised by Rodrigo Tripodi Calumby and co-supervised by Tiago Amador Coelho.
+O projeto desenvolve e avalia dois modelos de aprendizado de máquina, um para a sepse e outro para o choque séptico, que, a cada hora de internação em UTI, estimam o risco de o evento começar nas seis horas seguintes. Os dados vêm da MIMIC-IV v3.1, e os eventos seguem o consenso Sepsis-3. O ambiente combina notebooks Python, PostgreSQL em Docker e os conceitos SQL do repositório `mimic-code`.
 
-The project develops and evaluates two machine learning models, one for sepsis and one for septic shock. At each hour of an ICU stay, they estimate the risk that the event will begin within the next six hours. The data comes from MIMIC-IV v3.1, and the events follow the Sepsis-3 consensus. The environment combines Python notebooks, PostgreSQL in Docker and the SQL concepts from the `mimic-code` repository.
+Os modelos de classificação comparados são a Regressão Logística (referência linear), o Random Forest, o XGBoost e o LightGBM, com experimentos rastreados no MLflow. A monografia está em [`docs/monografia.pdf`](docs/monografia.pdf), com o código-fonte em LaTeX na mesma pasta.
 
-Four classifiers are compared: Logistic Regression (the linear baseline), Random Forest, XGBoost and LightGBM, with experiments tracked in MLflow. The thesis, in Portuguese, is available at [`docs/monografia.pdf`](docs/monografia.pdf), with its LaTeX source in the same folder.
+## Principais resultados
 
-## Main results
+No conjunto de teste, formado por pacientes que não participaram do treinamento, e com a predição a partir da primeira hora de UTI:
 
-On the test set, made up of patients who were not used for training, and predicting from the first hour in the ICU:
+- o modelo de sepse alcança AUROC de 0,894 e AUPRC de 0,257 (8,8 vezes o acaso);
+- o modelo de choque séptico alcança AUROC de 0,942 e AUPRC de 0,140 (29,5 vezes o acaso);
+- como alerta por estadia, o modelo de sepse avisa a tempo 81% das sepses que começam depois da primeira predição, e o modelo de choque séptico, 82% dos choques nessa condição (34% de todas as sepses e 71% de todos os choques do teste, já que a maioria das sepses começa antes da UTI ou na primeira hora), com 0,79 e 0,34 alarme por dia nos pacientes sem o evento.
 
-| | Sepsis | Septic shock |
-| --- | --- | --- |
-| AUROC | 0.894 | 0.942 |
-| AUPRC | 0.257 (8.8 times chance) | 0.140 (29.5 times chance) |
-| Events after the first prediction with a timely alert | 81% | 82% |
-| All events in the test set with a timely alert | 34% | 71% |
-| Alarms per day in patients without the event | 0.79 | 0.34 |
+Nenhum dos modelos usa como atributo os dados que definem o próprio evento (antibióticos e culturas, na sepse; lactato e vasopressor, no choque). A metodologia, as limitações e a comparação com a literatura estão na monografia.
 
-Most sepsis cases begin before the ICU or during the first hour, which is why only 34% of all of them can be alerted in time.
-
-Neither model uses as a feature the data that defines its own event (antibiotics and cultures for sepsis; lactate and vasopressors for septic shock). The methodology, the limitations and the comparison with the literature are in the thesis.
-
-## Project structure
+## Estrutura do projeto
 
 ```text
 .
 ├── data/
-│   ├── 01_raw/          # Raw MIMIC-IV data (not versioned)
-│   ├── 02_interim/      # Intermediate data (not versioned)
-│   └── 03_processed/    # Processed data (not versioned)
-├── docs/                # Thesis (LaTeX and PDF), references and figures
-├── mimic-code/          # External dependency, cloned locally (not versioned)
-├── notebooks/           # The project sequence, from 01 to 12 (figuras/ has the script for Figure 1 of the thesis)
-├── src/                 # Source code used by the notebooks
-├── docker-compose.yml   # Local PostgreSQL database
-└── environment.yml      # Conda environment
+│   ├── 01_raw/          # Dados brutos da MIMIC-IV (não versionados)
+│   ├── 02_interim/      # Dados intermediários (não versionados)
+│   └── 03_processed/    # Dados processados (não versionados)
+├── docs/                # Monografia (LaTeX e PDF), referências e figuras
+├── mimic-code/          # Dependência externa clonada localmente (não versionada)
+├── notebooks/           # A sequência do projeto, de 01 a 12 (figuras/ tem o script da Fig. 1 da monografia)
+├── src/                 # Código-fonte usado pelos notebooks
+├── docker-compose.yml   # Banco PostgreSQL local
+└── environment.yml      # Ambiente Conda do projeto
 ```
 
-## Requirements
+## Pré-requisitos
 
-- [Conda](https://docs.conda.io/) or Mamba;
-- Docker with Docker Compose;
-- authorized access to [MIMIC-IV v3.1](https://physionet.org/content/mimiciv/3.1/), granted by PhysioNet after training in research ethics and signing the data use agreement, and the database files downloaded locally;
-- enough disk space for the data and for the PostgreSQL database.
+- [Conda](https://docs.conda.io/) ou Mamba;
+- Docker com Docker Compose;
+- acesso autorizado à [MIMIC-IV v3.1](https://physionet.org/content/mimiciv/3.1/), concedido pela PhysioNet após treinamento em ética em pesquisa e assinatura do termo de uso, e os arquivos da base baixados localmente;
+- espaço em disco suficiente para os dados e para o banco PostgreSQL.
 
-Access to MIMIC-IV data is restricted, and the data is not distributed in this repository. Follow its terms of use and do not commit files that contain clinical data.
+Os dados da MIMIC-IV possuem acesso controlado e não são distribuídos neste repositório. Siga os termos de uso da base e não versione arquivos que contenham dados clínicos.
 
-## Setup
+## Configuração
 
-1. Create and activate the Python environment:
+1. Crie e ative o ambiente Python:
 
    ```bash
    conda env create -f environment.yml
@@ -59,54 +51,54 @@ Access to MIMIC-IV data is restricted, and the data is not distributed in this r
    python -m ipykernel install --user --name tcc-sepse --display-name "tcc-sepse"
    ```
 
-2. Create the local configuration file:
+2. Crie o arquivo de configuração local:
 
    ```bash
    cp .env.example .env
    ```
 
-   Adjust the values in `.env` if the database uses other credentials, port or address, and set the PostgreSQL data directory (`PG_DATA_DIR`). The `.env` file is local and must not be committed.
+   Ajuste os valores de `.env` se o banco usar outras credenciais, porta ou endereço, e defina o diretório de dados do PostgreSQL (`PG_DATA_DIR`). O arquivo `.env` é local e não deve ser commitado.
 
-3. Clone the official [`MIT-LCP/mimic-code`](https://github.com/MIT-LCP/mimic-code) repository into the project root:
+3. Clone o repositório oficial [`MIT-LCP/mimic-code`](https://github.com/MIT-LCP/mimic-code) na raiz do projeto:
 
    ```bash
    git clone https://github.com/MIT-LCP/mimic-code.git
    ```
 
-   The `mimic-code/` folder is an external dependency listed in `.gitignore`, so its content is not part of this repository.
+   A pasta `mimic-code/` é uma dependência externa e está no `.gitignore`; portanto, seu conteúdo não faz parte deste repositório.
 
-4. Place the MIMIC-IV files in:
+4. Coloque os arquivos da MIMIC-IV em:
 
    ```text
    data/01_raw/mimiciv/3.1/
    ```
 
-5. Before starting the database, set `PG_DATA_DIR` in `.env` to a persistent directory on your machine (the database takes about 130 GB). There is no need to edit `docker-compose.yml`: Docker Compose reads `.env` automatically.
+5. Antes de iniciar o banco, defina `PG_DATA_DIR` no `.env` com um diretório persistente da sua máquina (o banco ocupa cerca de 130 GB). O `docker-compose.yml` não precisa ser editado: o Docker Compose lê o `.env` automaticamente.
 
-6. Start PostgreSQL:
+6. Inicie o PostgreSQL:
 
    ```bash
    docker compose up -d
    ```
 
-7. Import MIMIC-IV and generate the derived concepts by running the `mimic-code` scripts inside the container with `docker exec`. This way, you do not need the `psql` client on the host, and the CSV files are read from the `/mimic_data` volume, mapped in `docker-compose.yml`. The commands below use the default user and database from `.env` (`postgres` and `mimiciv`); adjust them if you changed these values.
+7. Importe a MIMIC-IV e gere os conceitos derivados executando os scripts do `mimic-code` dentro do container, com `docker exec`. Assim não é preciso ter o cliente `psql` instalado no host, e os CSVs são lidos do volume `/mimic_data`, mapeado no `docker-compose.yml`. Os comandos abaixo usam o usuário e o banco padrão do `.env` (`postgres` e `mimiciv`); ajuste-os se tiver alterado esses valores.
 
-   **7.1. Create the schemas and tables** (`mimiciv_hosp` and `mimiciv_icu`). This script deletes any existing data in these schemas.
+   **7.1. Crie os schemas e as tabelas** (`mimiciv_hosp` e `mimiciv_icu`). Este script apaga os dados existentes nesses schemas.
 
    ```bash
    cd mimic-code/mimic-iv/buildmimic/postgres
    docker exec -i postgres-mimic psql -U postgres -d mimiciv < create.sql
    ```
 
-   **7.2. Load the CSV files.** The MIMIC-IV 3.1 files are compressed (`.csv.gz`), so the script used is `load_gz.sql`. The `/mimic_data` path is the one inside the container. This is the longest step (several hours, mainly because of `chartevents`).
+   **7.2. Carregue os CSVs.** Os arquivos da MIMIC-IV 3.1 vêm compactados (`.csv.gz`), por isso o script usado é o `load_gz.sql`. O caminho `/mimic_data` é o de dentro do container. Esta é a etapa mais demorada (várias horas, principalmente `chartevents`).
 
    ```bash
    docker exec -i postgres-mimic psql -U postgres -d mimiciv -v mimic_data_dir='/mimic_data' < load_gz.sql
    ```
 
-   For uncompressed CSV files, use `load.sql` instead of `load_gz.sql`. If the load fails midway, run `create.sql` again before repeating it, to avoid duplicate rows.
+   Para CSVs descompactados, use `load.sql` no lugar de `load_gz.sql`. Se a carga falhar no meio, execute novamente o `create.sql` antes de repeti-la, para não duplicar linhas.
 
-   **7.3. Add the constraints and indexes:**
+   **7.3. Adicione as constraints e os índices:**
 
    ```bash
    docker exec -i postgres-mimic psql -U postgres -d mimiciv < constraint.sql
@@ -114,7 +106,7 @@ Access to MIMIC-IV data is restricted, and the data is not distributed in this r
    cd -
    ```
 
-   **7.4. Generate the derived concepts** in the `mimiciv_derived` schema. Copy the `concepts_postgres/` folder to the container and run the main script from it (`-w`), since it includes the other files through relative paths (`\i`):
+   **7.4. Gere os conceitos derivados** no schema `mimiciv_derived`. Copie a pasta `concepts_postgres/` para o container e execute o script principal a partir dela (`-w`), pois ele inclui os demais arquivos por caminho relativo (`\i`):
 
    ```bash
    docker cp mimic-code/mimic-iv/concepts_postgres postgres-mimic:/concepts_postgres
@@ -122,71 +114,71 @@ Access to MIMIC-IV data is restricted, and the data is not distributed in this r
    docker exec -i -w /concepts_postgres postgres-mimic psql -U postgres -d mimiciv -f postgres-concept-index.sql
    ```
 
-   `postgres-make-concepts.sql` already creates the concept indexes; the last line only recreates them and can be skipped. `NOTICE: table "..." does not exist` messages are expected. `-v ON_ERROR_STOP=1` makes the script stop at the first error; without it, a failure goes unnoticed, and the concepts that depend on the failed table are not created either. If the run stops, fix the cause and run it again: each concept is recreated from scratch (`DROP TABLE IF EXISTS`). Use `concepts_postgres/`, not `concepts/`: the latter is written for BigQuery and does not run on PostgreSQL.
+   O `postgres-make-concepts.sql` já cria os índices dos conceitos; a última linha só os recria e pode ser pulada. Mensagens `NOTICE: table "..." does not exist` são esperadas. O `-v ON_ERROR_STOP=1` faz o script parar no primeiro erro; sem ele, uma falha passa despercebida e os conceitos que dependem da tabela que falhou também não são criados. Se a execução parar, corrija a causa e rode novamente: cada conceito é recriado do zero (`DROP TABLE IF EXISTS`). Use `concepts_postgres/`, não `concepts/`: esta última está no dialeto do BigQuery e não roda no PostgreSQL.
 
-   **7.5. Check the result.** The first notebook queries the `mimiciv_derived.sepsis3` table, which depends on `sofa` and `suspicion_of_infection`:
+   **7.5. Confira o resultado.** O notebook inicial consulta a tabela `mimiciv_derived.sepsis3`, que depende de `sofa` e `suspicion_of_infection`:
 
    ```bash
    docker exec -i postgres-mimic psql -U postgres -d mimiciv -c "SELECT count(*) FROM mimiciv_derived.sepsis3;"
    ```
 
-   Also check that every concept was created. The count must match the number of scripts in `concepts_postgres/` (65):
+   Confira também se todos os conceitos foram criados. A contagem deve ser igual ao número de scripts em `concepts_postgres/` (65):
 
    ```bash
    docker exec -i postgres-mimic psql -U postgres -d mimiciv -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'mimiciv_derived';"
    ```
 
-   Alternatively, `mimic-code` provides the `mimic-iv/buildmimic/postgres/build_mimic.sh` script, which runs steps 7.1 to 7.4 in sequence from the host, but it requires the `psql` client to be installed locally.
+   Alternativa: o `mimic-code` também oferece o script `mimic-iv/buildmimic/postgres/build_mimic.sh`, que executa as etapas 7.1 a 7.4 em sequência a partir do host, mas ele exige o cliente `psql` instalado localmente.
 
-## Running the notebooks
+## Execução
 
-With the database ready, open the notebooks in one of these environments:
+Com o banco preparado, abra os notebooks em um destes ambientes:
 
-- **VS Code:** open the project folder and install the recommended extensions (Python and Jupyter), suggested automatically from `.vscode/extensions.json`. The project settings make the notebooks run from the root;
-- **JupyterLab:** with the environment active, run `jupyter lab` in the project root. The kernel opens in the notebook's folder; before the first cell, run `%cd ..` to go to the root.
+- **VS Code:** abra a pasta do projeto e instale as extensões recomendadas (Python e Jupyter), sugeridas automaticamente a partir de `.vscode/extensions.json`. A configuração do projeto faz os notebooks rodarem a partir da raiz;
+- **JupyterLab:** com o ambiente ativo, execute `jupyter lab` na raiz do projeto. O kernel abre na pasta do notebook; antes da primeira célula, rode `%cd ..` para ir à raiz.
 
-The notebooks import `src/` and read `data/` and `mlruns/` through paths relative to the project root, so the kernel's working directory must be the root.
+Os notebooks importam o `src/` e leem `data/` e `mlruns/` por caminhos relativos à raiz do projeto: o diretório de trabalho do kernel precisa ser a raiz.
 
-Open `notebooks/01_exploracao_das_tabelas.ipynb`, select the `tcc-sepse` kernel and run the cells. The notebooks read the credentials from `.env`.
+Abra `notebooks/01_exploracao_das_tabelas.ipynb`, selecione o kernel `tcc-sepse` e execute as células. Os notebooks leem as credenciais do `.env`.
 
-The notebooks follow a sequence (01 to 12): table exploration, the sepsis definition and table, the septic shock definition and table, the windows and labels, the features, the sepsis and septic shock models, the evaluation on the test set, the alert and its sensitivity analyses. Each one uses what the previous one saved to the database or to `data/03_processed/`, and the text in each notebook, in Portuguese, explains the choices and reports the results.
+Os notebooks seguem uma sequência (01 a 12): a exploração das tabelas, a definição da sepse e a tabela da sepse, a definição do choque séptico e a tabela do choque, as janelas e os rótulos, os atributos, os modelos de sepse e de choque, a avaliação no teste, o alerta e as sensibilidades do alerta. Cada um usa o que o anterior gravou no banco ou em `data/03_processed/`, e o markdown de cada notebook explica as escolhas e relata os resultados.
 
-Two files used for the figures in the thesis are not in the repository, because they are derived from MIMIC-IV and contain patient identifiers:
+Dois arquivos usados nos números da monografia não estão no repositório, porque são derivados da MIMIC-IV e contêm identificadores de pacientes:
 
-- `data/03_processed/divisao_pacientes.parquet`, which splits the patients into training and test sets. When the file does not exist, notebook 06 draws a new split, by patient and stratified by sepsis and septic shock, and saves it. With another split, the numbers differ from those reported in the thesis;
-- the test predictions from the preliminary version of the project, which a cell in section 10.10 of notebook 10 reads from `antigo/` only to compare the two versions. Without them, this cell raises an error and must be skipped; the following cells do not depend on it.
+- `data/03_processed/divisao_pacientes.parquet`, a divisão dos pacientes entre treino e teste. Quando o arquivo não existe, o notebook 06 sorteia uma nova divisão, por paciente e estratificada pela sepse e pelo choque, e a grava; com outra divisão, os números diferem dos relatados na monografia;
+- as predições do teste da versão preliminar do projeto, que uma célula da seção 10.10 do notebook 10 lê de `antigo/` apenas para comparar as duas versões. Sem elas, essa célula gera erro e deve ser pulada; as células seguintes não dependem dela.
 
-In notebook 07, `RECALCULAR = True` deletes and rebuilds all the features.
+No notebook 07, `RECALCULAR = True` apaga e refaz todos os atributos.
 
-The notebook outputs show MIMIC-IV data and must not go into the repository: `.gitattributes` applies the `nbstripout` filter (install it once with `nbstripout --install`).
+As saídas dos notebooks mostram dados da MIMIC-IV e não podem ir para o repositório: o `.gitattributes` aplica o filtro `nbstripout` (instale-o uma vez com `nbstripout --install`).
 
-To stop the database:
+Para encerrar o banco:
 
 ```bash
 docker compose down
 ```
 
-The data persists in the directory configured as the PostgreSQL volume.
+Os dados persistem no diretório configurado como volume do PostgreSQL.
 
-## Environment variables
+## Variáveis de ambiente
 
-| Variable | Description | Local default |
-| --- | --- | --- |
-| `DB_USER` | PostgreSQL user | `postgres` |
-| `DB_PASSWORD` | PostgreSQL password | `postgres` |
-| `DB_HOST` | Database address | `localhost` |
-| `DB_PORT` | Port exposed by Docker | `5440` |
-| `DB_NAME` | Database name | `mimiciv` |
-| `PG_DATA_DIR` | Database directory on the host (required) | — |
-| `PG_SHARED_BUFFERS` | PostgreSQL shared memory | `4GB` |
-| `PG_WORK_MEM` | Memory per sort/hash operation | `64MB` |
+| Variável      | Descrição                 | Valor local padrão |
+| ------------- | ------------------------- | ------------------ |
+| `DB_USER`     | Usuário do PostgreSQL     | `postgres`         |
+| `DB_PASSWORD` | Senha do PostgreSQL       | `postgres`         |
+| `DB_HOST`     | Endereço do banco         | `localhost`        |
+| `DB_PORT`     | Porta exposta pelo Docker | `5440`             |
+| `DB_NAME`     | Nome do banco             | `mimiciv`          |
+| `PG_DATA_DIR` | Diretório do banco no host (obrigatório) | — |
+| `PG_SHARED_BUFFERS` | Memória compartilhada do PostgreSQL | `4GB` |
+| `PG_WORK_MEM` | Memória por operação de ordenação/hash | `64MB` |
 
-## Security notes
+## Observações de segurança
 
-- Never publish the `.env` file, database dumps or the MIMIC-IV files.
-- The example credentials are suitable only for local development.
-- Do not expose the PostgreSQL port on public networks without authentication and additional controls.
+- Nunca publique o arquivo `.env`, dumps do banco ou os arquivos da MIMIC-IV.
+- As credenciais de exemplo são adequadas somente para desenvolvimento local.
+- Não exponha a porta do PostgreSQL em redes públicas sem autenticação e controles adicionais.
 
-## Data
+## Dados
 
-MIMIC-IV data is subject to the PhysioNet terms of use and is not distributed here. The `mimic-code` repository has its own license.
+Os dados da MIMIC-IV seguem o termo de uso da PhysioNet e não são distribuídos aqui. O repositório `mimic-code` tem licença própria.
